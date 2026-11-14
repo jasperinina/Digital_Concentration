@@ -5,12 +5,16 @@
 """
 
 from collections.abc import Sequence
+from datetime import date
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QDate, QLocale, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QButtonGroup,
+    QCalendarWidget,
     QComboBox,
+    QDateEdit,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -216,3 +220,116 @@ class OptionCard(QFrame):
         set_role(self, "checked", "true" if self.radio.isChecked() else "false")
         if self.radio.isChecked():
             self.selected.emit()
+
+
+RUSSIAN = QLocale(QLocale.Language.Russian, QLocale.Country.Russia)
+
+
+class DateEdit(QDateEdit):
+    """Поле даты как Select: значок календаря справа вместо системной стрелки."""
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        icon = pixmap("calendar", theme().color("icon/secondary"), 16)
+        painter.drawPixmap(self.width() - 28, (self.height() - 16) // 2, icon)
+        painter.end()
+
+
+class DateField(_Field):
+    """Дата с календарем (П3 · 04в): будущие дни недоступны, неделя с понедельника,
+    ввод с клавиатуры тоже работает."""
+
+    changed = Signal()
+
+    def __init__(self, label: str, value: date, latest: date | None = None, parent=None):
+        self.edit = DateEdit()
+        self.edit.setLocale(RUSSIAN)
+        self.edit.setDisplayFormat("d MMMM yyyy")
+        self.edit.setCalendarPopup(True)
+        self.edit.setButtonSymbols(QDateEdit.ButtonSymbols.NoButtons)
+        calendar = QCalendarWidget()
+        calendar.setLocale(RUSSIAN)
+        calendar.setFirstDayOfWeek(Qt.DayOfWeek.Monday)
+        calendar.setGridVisible(False)
+        calendar.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+        self.edit.setCalendarWidget(calendar)
+        if latest is not None:
+            self.edit.setMaximumDate(QDate(latest.year, latest.month, latest.day))
+        self.set_value(value)
+        super().__init__(label, self.edit, "", parent)
+        self.edit.dateChanged.connect(lambda _d: (self.set_error(None), self.changed.emit()))
+
+    def value(self) -> date:
+        return self.edit.date().toPython()
+
+    def set_value(self, value: date) -> None:
+        self.edit.setDate(QDate(value.year, value.month, value.day))
+
+
+class TaskSelect(Select):
+    """Выбор задачи: «Задача · Проект», значение — номер задачи."""
+
+    def __init__(self, choices: Sequence[tuple[int, str]] = (), parent=None) -> None:
+        super().__init__(parent)
+        self.set_choices(choices)
+
+    def set_choices(self, choices: Sequence[tuple[int, str]]) -> None:
+        self.blockSignals(True)
+        self.clear()
+        for task_id, label in choices:
+            self.addItem(label, task_id)
+        self.blockSignals(False)
+
+    def task_id(self) -> int | None:
+        return self.currentData()
+
+    def set_task_id(self, task_id: int) -> None:
+        index = self.findData(task_id)
+        if index >= 0:
+            self.setCurrentIndex(index)
+
+
+class Switch(QAbstractButton):
+    """Компонент Switch: дорожка 32×18, бегунок 14. Включенный — bg/brand."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(32, 18)
+        theme().changed.connect(self.update)
+
+    def sizeHint(self) -> QSize:
+        return QSize(32, 18)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        on = self.isChecked()
+        painter.setBrush(QColor(theme().color("bg/brand" if on else "border/strong")))
+        painter.drawRoundedRect(QRectF(self.rect()), 9, 9)
+        painter.setBrush(QColor(theme().color("bg/app")))
+        x = self.width() - 16 if on else 2
+        painter.drawEllipse(QRectF(x, 2, 14, 14))
+        painter.end()
+
+
+class LabeledSwitch(QWidget):
+    """Переключатель с подписью справа («Только восстановленное»)."""
+
+    def __init__(self, label: str, parent=None) -> None:
+        super().__init__(parent)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self.switch = Switch()
+        layout.addWidget(self.switch)
+        self.label = text(label, "body")
+        layout.addWidget(self.label)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.switch.toggle()
+        super().mouseReleaseEvent(event)

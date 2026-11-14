@@ -31,6 +31,8 @@ from app.timetracking.clock import Clock
 from app.timetracking.module import TimeTracking
 from app.timetracking.timer import TimerState
 from app.timetracking.ui.controller import TimerController
+from app.timetracking.ui.history.actions import HistoryActions
+from app.timetracking.ui.history.page import HistoryPage
 from app.timetracking.ui.long_timer import LongTimerWatcher
 from app.timetracking.ui.projects.section import ProjectsSection
 from app.timetracking.ui.timer_card import TimerCard
@@ -80,6 +82,8 @@ class MainWindow(QMainWindow):
             self.timetracking.timer, self.timetracking.clock, self
         )
         self.timer_card = TimerCard(self.timer_controller)
+        # действия с историей общие для «Истории» и «Сегодня»
+        self.history_actions = HistoryActions(self.timetracking, lambda: self)
 
         self.sidebar = Sidebar(SECTIONS, self.timer_card)
         self.pages = QStackedWidget(objectName="Pages")
@@ -117,6 +121,9 @@ class MainWindow(QMainWindow):
         self.long_timer = LongTimerWatcher(controller, self.show_toast, parent=self)
         self._update_tray_tooltip(controller.status)
         self._asked_on_start = False
+        # ручные правки истории могли задеть текущую запись таймера и сводки проектов
+        self.history_actions.changed.connect(controller.refresh)
+        self.history_actions.changed.connect(self.projects.refresh)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -169,7 +176,7 @@ class MainWindow(QMainWindow):
         if self.sidebar.current() != key:
             self.sidebar.items[key].setChecked(True)
         page = self.page_by_section[key]
-        if isinstance(page, TodayPage):
+        if isinstance(page, (TodayPage, HistoryPage)):
             page.refresh()
         if self.pages.currentWidget() is page and isinstance(page, ProjectsSection):
             page.reset()  # повторный выбор раздела возвращает к его началу
@@ -185,8 +192,15 @@ class MainWindow(QMainWindow):
             )
             return self.projects
         if section.key == "today":
-            self.today = TodayPage(self.timetracking, self.timer_controller)
+            self.today = TodayPage(
+                self.timetracking, self.timer_controller, actions=self.history_actions
+            )
             return self.today
+        if section.key == "history":
+            self.history = HistoryPage(
+                self.timetracking, self.timer_controller, self.history_actions
+            )
+            return self.history
         if section.key == "focus":
             page = Page(section.title)
             page.body.addWidget(self._build_focus_tab())

@@ -3,34 +3,35 @@
 Есть: итоги дня (учтено, восстановлено, пропуски), шкала дня, суммы по проектам
 и список «Требуют решения» с пропусками между записями.
 
-Второй этап (нужны сбор активности и подтверждение дня): спорные интервалы
-бездействия, «Разобрать» / «Восстановить», «Подтвердить день», переключатель
-«День / Неделя». Кнопка «Добавить запись» появится вместе с разделом «История».
+«Добавить запись» и «Восстановить» у пропуска открывают диалоги раздела «История»
+(общие действия HistoryActions), «Подтвердить день» — в «Истории».
+
+Второй этап (нужен сбор активности): спорные интервалы бездействия и «Разобрать».
 """
 
 from datetime import datetime, tzinfo
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
-from app.core.ui.controls import Card, Note, ProgressBar
+from app.core.ui.controls import Button, Card, Note, ProgressBar
 from app.core.ui.icons import pixmap
 from app.core.ui.theme import theme
 from app.core.ui.widgets import Page, StatusPill, text
 from app.timetracking.day import DaySummary, Segment
-from app.timetracking.formatting import MONTHS_GENITIVE, format_duration
+from app.timetracking.formatting import day_title as format_day_title
+from app.timetracking.formatting import format_duration
 from app.timetracking.module import TimeTracking
 from app.timetracking.timer import TimerState
 from app.timetracking.ui.controller import TimerController
-from app.timetracking.ui.today.timeline import DayTimeline
+from app.timetracking.ui.today.timeline import DayTimeline, legend
 
-WEEKDAYS = ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
 LIVE_REFRESH_MS = 30_000
 
 
 def day_title(moment: datetime) -> str:
     """«Вторник, 10 ноября»."""
-    return f"{WEEKDAYS[moment.weekday()]}, {moment.day} {MONTHS_GENITIVE[moment.month - 1]}"
+    return format_day_title(moment.date())
 
 
 def tracked_caption(summary: DaySummary, tz: tzinfo | None) -> str:
@@ -67,12 +68,21 @@ class Kpi(QFrame):
 
 
 class TodayPage(Page):
-    def __init__(self, tt: TimeTracking, controller: TimerController, tz=lambda: None, parent=None):
+    def __init__(
+        self, tt: TimeTracking, controller: TimerController, tz=None, actions=None, parent=None
+    ):
         super().__init__("Сегодня", " ", parent)
         self._tt = tt
         self._controller = controller
-        self._tz = tz
+        self._tz = tz or tt.tz
+        self._actions = actions  # HistoryActions: добавить запись, восстановить пропуск
         self.summary: DaySummary | None = None
+
+        if actions is not None:
+            self.add_button = Button("Добавить запись", "secondary", icon="plus")
+            self.add_button.clicked.connect(lambda: actions.add_entry(self._today()))
+            self.top_bar.addWidget(self.add_button, 0, Qt.AlignmentFlag.AlignTop)
+            actions.changed.connect(self.refresh)
 
         kpis = QHBoxLayout()
         kpis.setSpacing(12)
@@ -109,26 +119,11 @@ class TodayPage(Page):
             ("Восстановлено", "bg/brand-muted", True),
             ("Пропуск", None, True),
         ):
-            head.addWidget(self._legend(label, token, dashed))
+            head.addWidget(legend(label, token, dashed))
         card.body.addLayout(head)
         self.timeline = DayTimeline()
         card.body.addWidget(self.timeline)
         return card
-
-    @staticmethod
-    def _legend(label: str, token: str | None, dashed: bool) -> QWidget:
-        item = QWidget()
-        layout = QHBoxLayout(item)
-        layout.setContentsMargins(12, 0, 0, 0)
-        layout.setSpacing(6)
-        dot = QFrame()
-        dot.setFixedSize(10, 10)
-        border = f"1px dashed {theme().color('border/strong')}" if dashed else "none"
-        fill = theme().color(token) if token else "transparent"
-        dot.setStyleSheet(f"background: {fill}; border: {border}; border-radius: 5px;")
-        layout.addWidget(dot)
-        layout.addWidget(text(label, "caption-regular-secondary"))
-        return item
 
     def _projects_card(self) -> Card:
         card = Card()
@@ -174,6 +169,9 @@ class TodayPage(Page):
         else:
             self._live.stop()
         self.refresh()
+
+    def _today(self):
+        return self._controller.now().astimezone(self._tz()).date()
 
     def refresh(self) -> None:
         now_local = self._controller.now().astimezone(self._tz())
@@ -227,14 +225,13 @@ class TodayPage(Page):
     def _render_decisions(self, summary: DaySummary, tz: tzinfo | None) -> None:
         _clear(self.decisions_box)
         for gap in summary.gaps:
-            self.decisions_box.addWidget(self._gap_item(gap, tz))
+            self.decisions_box.addWidget(self._gap_item(gap, tz, summary.day))
         count = len(summary.gaps)
         self.decisions_count.set_state(str(count), "warning")
         self.decisions_count.setVisible(count > 0)
         self.decisions_empty.setVisible(count == 0)
 
-    @staticmethod
-    def _gap_item(gap: Segment, tz: tzinfo | None) -> QFrame:
+    def _gap_item(self, gap: Segment, tz: tzinfo | None, day) -> QFrame:
         item = QFrame(objectName="Kpi")
         layout = QHBoxLayout(item)
         layout.setContentsMargins(12, 12, 12, 12)
@@ -246,10 +243,14 @@ class TodayPage(Page):
         texts = QVBoxLayout()
         texts.setSpacing(2)
         texts.addWidget(text(gap_title(gap, tz), "body-medium"))
-        hint = text("Нет записи — добавить её можно будет в разделе «История»", "caption")
+        hint = text("Нет записи — восстановите её с пометкой «оценка»", "caption")
         hint.setWordWrap(True)
         texts.addWidget(hint)
         layout.addLayout(texts, 1)
+        if self._actions is not None:
+            restore = Button("Восстановить", "secondary")
+            restore.clicked.connect(lambda: self._actions.restore_gap(day, gap))
+            layout.addWidget(restore, 0, Qt.AlignmentFlag.AlignVCenter)
         return item
 
 

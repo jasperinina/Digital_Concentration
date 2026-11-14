@@ -1,9 +1,13 @@
 """Чистые функции над интервалами времени, без БД."""
 
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+
+# Часовой пояс пользователя: функция, чтобы смена пояса в системе подхватывалась сразу.
+# None — пояс системы.
+TzProvider = Callable[[], tzinfo | None]
 
 
 @dataclass(frozen=True)
@@ -57,3 +61,22 @@ def month_period(moment: datetime) -> Period:
     else:
         end = start.replace(month=start.month + 1)
     return Period(start.astimezone(UTC), end.astimezone(UTC))
+
+
+def local_tz(tz: tzinfo | None = None) -> tzinfo:
+    """Конкретный часовой пояс: заданный или текущий пояс системы."""
+    return tz or datetime.now().astimezone().tzinfo
+
+
+def local_days(started_at: datetime, ended_at: datetime, tz: tzinfo | None) -> list[date]:
+    """Календарные дни пользователя, которые задевает интервал [started_at, ended_at)."""
+    tz = local_tz(tz)
+    first = started_at.astimezone(tz).date()
+    last = max(ended_at - timedelta(microseconds=1), started_at).astimezone(tz).date()
+    return [first + timedelta(days=i) for i in range((last - first).days + 1)]
+
+
+def day_period(day: date, tz: tzinfo) -> Period:
+    """Календарные сутки day в часовом поясе tz."""
+    start = datetime.combine(day, time.min, tzinfo=tz)
+    return Period(start, start + timedelta(days=1))

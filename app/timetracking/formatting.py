@@ -2,7 +2,7 @@
 «18 ч 20 мин», «45 мин», «0:12:05», «из 1,5 ч», «3 задачи», «вчера», «6 ноября»."""
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 
 MONTHS_GENITIVE = (
     "января", "февраля", "марта", "апреля", "мая", "июня",
@@ -12,6 +12,10 @@ MONTHS_PREPOSITIONAL = (
     "январе", "феврале", "марте", "апреле", "мае", "июне",
     "июле", "августе", "сентябре", "октябре", "ноябре", "декабре",
 )  # fmt: skip
+
+
+WEEKDAYS = ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
+WEEKDAYS_SHORT = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 
 
 def format_duration(seconds: float) -> str:
@@ -117,3 +121,45 @@ def relative_day(moment: datetime | None, now: datetime) -> str:
         return "вчера"
     label = f"{day.day} {MONTHS_GENITIVE[day.month - 1]}"
     return label if day.year == today.year else f"{label} {day.year}"
+
+
+def day_month(day: date) -> str:
+    """«9 ноября»."""
+    return f"{day.day} {MONTHS_GENITIVE[day.month - 1]}"
+
+
+def day_title(day: date) -> str:
+    """«Понедельник, 9 ноября»."""
+    return f"{WEEKDAYS[day.weekday()]}, {day_month(day)}"
+
+
+def day_short(day: date) -> str:
+    """«Пн, 2 ноября»."""
+    return f"{WEEKDAYS_SHORT[day.weekday()]}, {day_month(day)}"
+
+
+def week_title(start: date) -> str:
+    """«2–8 ноября», «30 ноября – 6 декабря»."""
+    end = start + timedelta(days=6)
+    if start.month == end.month:
+        return f"{start.day}–{end.day} {MONTHS_GENITIVE[end.month - 1]}"
+    return f"{day_month(start)} – {day_month(end)}"
+
+
+def time_range(started_at: datetime, ended_at: datetime | None, tz: tzinfo | None) -> str:
+    """«09:00–11:40»; у идущей записи — «09:00–сейчас»."""
+    start = f"{started_at.astimezone(tz):%H:%M}"
+    end = f"{ended_at.astimezone(tz):%H:%M}" if ended_at else "сейчас"
+    return f"{start}–{end}"
+
+
+def parse_time_of_day(value: str) -> time:
+    """Время из поля ввода: «14:10», «14.10», «1410», «9:05», «9». ValueError — непонятно."""
+    value = value.strip().replace(".", ":").replace(" ", "")
+    match = re.fullmatch(r"(\d{1,2})(?::?(\d{2}))?", value)
+    if not match:
+        raise ValueError("Укажите время в формате ЧЧ:ММ")
+    hours, minutes = int(match[1]), int(match[2] or 0)
+    if hours > 23 or minutes > 59:
+        raise ValueError("Укажите время в формате ЧЧ:ММ")
+    return time(hours, minutes)

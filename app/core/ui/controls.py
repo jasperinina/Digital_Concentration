@@ -78,9 +78,12 @@ class Note(QFrame):
 
     ICON_TOKENS = {"info": "icon/secondary", "warning": "icon/warning"}
 
-    def __init__(self, message: str, tone: str = "info", parent: QWidget | None = None):
+    def __init__(
+        self, message: str, tone: str = "info", parent: QWidget | None = None, icon: str = "info"
+    ):
         super().__init__(parent)
         self.setProperty("note", tone)
+        self._icon_name = icon
         layout = QHBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(12)
@@ -96,7 +99,8 @@ class Note(QFrame):
         self._refresh()
 
     def _refresh(self) -> None:
-        self._icon.setPixmap(pixmap("info", theme().color(self.ICON_TOKENS[self._tone]), 18))
+        token = self.ICON_TOKENS[self._tone]
+        self._icon.setPixmap(pixmap(self._icon_name, theme().color(token), 18))
 
 
 class ProgressBar(QWidget):

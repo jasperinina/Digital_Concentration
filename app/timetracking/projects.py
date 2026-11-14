@@ -381,6 +381,20 @@ class TaskService:
             ]
         return found[:limit]
 
+    def for_history(self, include_task_ids: tuple[int, ...] = ()) -> list[Task]:
+        """Задачи для выбора в записи истории: все задачи проектов вне архива (и готовые —
+        время могли забыть учесть) плюс задачи include_task_ids, даже из архива.
+        Порядок: проект, затем задача по созданию."""
+        with self._session_factory() as session:
+            tasks = session.scalars(
+                select(Task)
+                .join(Project, Project.id == Task.project_id)
+                .options(selectinload(Task.project))
+                .where(Project.archived_at.is_(None) | Task.id.in_(include_task_ids))
+                .order_by(Project.name, Task.id)
+            )
+            return list(tasks)
+
     @staticmethod
     def _apply(task: Task, draft: TaskDraft) -> None:
         task.name = clean_name(draft.name)

@@ -7,13 +7,14 @@
 560 — экспорт, 640 — правка записи и подтверждения.
 """
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QColor, QKeyEvent, QPainter
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -33,6 +34,21 @@ def _scrim_color(value: str) -> QColor:
     return QColor(value)
 
 
+class _FitScrollArea(QScrollArea):
+    """Прокрутка, которая хочет быть ровно по содержимому: пока диалог помещается
+    в окно, полосы прокрутки нет; выше окна — карточку ограничивает maximumHeight."""
+
+    def sizeHint(self) -> QSize:
+        widget = self.widget()
+        if widget is None:
+            return super().sizeHint()
+        hint = widget.sizeHint()
+        return QSize(hint.width(), hint.height() + 2 * self.frameWidth())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(super().minimumSizeHint().width(), 120)
+
+
 class ModalDialog(QDialog):
     def __init__(
         self,
@@ -42,6 +58,7 @@ class ModalDialog(QDialog):
         icon: str | None = None,
         tone: str = "brand",
         width: int = 640,
+        scrollable: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
@@ -69,7 +86,19 @@ class ModalDialog(QDialog):
         self.body.setContentsMargins(24, 24, 24, 24)
         self.body.setSpacing(20)
         self.body.addLayout(self._header(title, subtitle, icon, tone))
-        card_layout.addWidget(content)
+        self._scroll: QScrollArea | None = None
+        if scrollable:
+            # длинный диалог (правка записи с пересечением) не выходит за окно:
+            # содержимое прокручивается, подвал с кнопками всегда виден
+            scroll = _FitScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setWidget(content)
+            card_layout.addWidget(scroll)
+            self._scroll = scroll
+        else:
+            card_layout.addWidget(content)
 
         footer = QFrame(objectName="DialogFooter")
         footer_layout = QHBoxLayout(footer)
@@ -119,7 +148,13 @@ class ModalDialog(QDialog):
     def _follow(self, window: QWidget) -> None:
         self._window = window
         self.setGeometry(window.geometry())
+        self.card.setMaximumHeight(max(window.height() - 48, 320))
         window.installEventFilter(self)
+
+    def content_changed(self) -> None:
+        """Содержимое выросло или уменьшилось — пересчитать высоту карточки."""
+        if self._scroll is not None:
+            self._scroll.updateGeometry()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is getattr(self, "_window", None) and event.type() in (
@@ -127,6 +162,7 @@ class ModalDialog(QDialog):
             QEvent.Type.Resize,
         ):
             self.setGeometry(self._window.geometry())
+            self.card.setMaximumHeight(max(self._window.height() - 48, 320))
         return super().eventFilter(watched, event)
 
     def paintEvent(self, _event) -> None:

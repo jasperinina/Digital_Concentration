@@ -3,11 +3,12 @@
 
 from datetime import datetime, timedelta, tzinfo
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QToolTip, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QToolTip, QWidget
 
 from app.core.ui.theme import theme
+from app.core.ui.widgets import text
 from app.timetracking.day import Segment
 
 DEFAULT_HOURS = (9, 18)  # рабочий день по умолчанию, расширяется под записи
@@ -37,7 +38,27 @@ def segment_tooltip(segment: Segment, tz: tzinfo | None) -> str:
     return f"{span} · {segment.task_name} ({segment.project_name}){estimate}"
 
 
+def legend(label: str, token: str | None, dashed: bool) -> QWidget:
+    """Пункт легенды шкалы: кружок цвета и подпись."""
+    item = QWidget()
+    layout = QHBoxLayout(item)
+    layout.setContentsMargins(12, 0, 0, 0)
+    layout.setSpacing(6)
+    dot = QFrame()
+    dot.setFixedSize(10, 10)
+    border = f"1px dashed {theme().color('border/strong')}" if dashed else "none"
+    fill = theme().color(token) if token else "transparent"
+    dot.setStyleSheet(f"background: {fill}; border: {border}; border-radius: 5px;")
+    layout.addWidget(dot)
+    layout.addWidget(text(label, "caption-regular-secondary"))
+    return item
+
+
 class DayTimeline(QWidget):
+    """Шкала дня. Щелчок по отрезку — segment_clicked (запись или пропуск)."""
+
+    segment_clicked = Signal(object)  # Segment
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedHeight(BAR_HEIGHT + LABEL_HEIGHT + 8)
@@ -121,8 +142,19 @@ class DayTimeline(QWidget):
             painter.drawText(QPointF(x, BAR_HEIGHT + LABEL_HEIGHT), label)
         painter.end()
 
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() <= BAR_HEIGHT:
+            segment = self.segment_at(event.position().x())
+            if segment is not None:
+                self.segment_clicked.emit(segment)
+        super().mouseReleaseEvent(event)
+
     def mouseMoveEvent(self, event) -> None:
         segment = self.segment_at(event.position().x())
+        clickable = segment is not None and event.position().y() <= BAR_HEIGHT
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor
+        )
         if segment is not None and event.position().y() <= BAR_HEIGHT:
             QToolTip.showText(event.globalPosition().toPoint(), segment_tooltip(segment, self._tz))
         else:

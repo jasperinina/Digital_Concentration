@@ -6,22 +6,17 @@
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, tzinfo
+from datetime import date, datetime, tzinfo
 
 from sqlalchemy.orm import sessionmaker
 
 from app.timetracking.clock import Clock
 from app.timetracking.entries import EntryService
-from app.timetracking.intervals import Period
+from app.timetracking.intervals import Period, day_period
 
 # Продуктовое предположение: перерыв между записями от 10 минут считается пропуском,
 # более короткие паузы — обычные переходы между задачами
 GAP_MIN_SECONDS = 10 * 60
-
-
-def day_period(day: date, tz: tzinfo) -> Period:
-    start = datetime.combine(day, time.min, tzinfo=tz)
-    return Period(start, start + timedelta(days=1))
 
 
 @dataclass(frozen=True)

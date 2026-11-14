@@ -62,6 +62,12 @@ LIGHT: dict[str, str] = {
     "project/teal": "#14b8a6",
     "project/orange": "#f97316",
     "project/pink": "#ec4899",
+    # Snackbar — инверсные цвета (П3 · 07); нет в макете, подобраны по токенам темной темы
+    "bg/inverse": "#1b1e24",
+    "text/inverse": "#ffffff",
+    "text/brand-inverse": "#a5a6fb",
+    "icon/inverse": "#a3aab6",
+    "icon/inverse-positive": "#6cd59a",
 }
 
 DARK: dict[str, str] = {
@@ -98,6 +104,11 @@ DARK: dict[str, str] = {
     "border/brand": "#8183f4",
     "border/focus": "#8183f4",  # нет в макете
     "data/idle": "#434a56",
+    "bg/inverse": "#eef0f3",
+    "text/inverse": "#1b1e24",
+    "text/brand-inverse": "#4f4fd6",
+    "icon/inverse": "#5a6270",
+    "icon/inverse-positive": "#22a35a",
 }
 
 
@@ -144,6 +155,13 @@ TEXT_ROLES: dict[str, tuple[int, int, str]] = {
     "numeric-muted": (20, 600, "text/secondary"),
     "numeric-display": (28, 600, "text/primary"),
     "overline": (11, 600, "text/tertiary"),
+    "body-inverse": (14, 400, "text/inverse"),
+    "numeric-positive": (20, 600, "text/positive"),
+    "body-brand": (14, 500, "text/brand"),
+    "caption-warning": (12, 500, "text/warning"),
+    "caption-positive": (12, 500, "text/positive"),
+    "body-positive": (14, 500, "text/positive"),
+    "body-warning": (14, 400, "text/warning"),
 }
 
 # Индикатор Status: тон → (фон, точка)
@@ -221,7 +239,7 @@ QPushButton[kind]:disabled { background: {bg/muted}; color: {text/disabled}; bor
 QPushButton[kind]:focus { outline: none; }
 
 /* Input, Select, Search */
-QLineEdit, QComboBox {
+QLineEdit, QComboBox, QDateEdit {
     background: {bg/app};
     border: 1px solid {border/strong};
     border-radius: 8px;
@@ -230,12 +248,14 @@ QLineEdit, QComboBox {
     selection-background-color: {bg/brand-muted};
     selection-color: {text/primary};
 }
-QLineEdit:focus, QComboBox:focus { border: 2px solid {border/focus}; padding: 7px 11px; }
+QLineEdit:focus, QComboBox:focus, QDateEdit:focus {
+    border: 2px solid {border/focus}; padding: 7px 11px;
+}
 QLineEdit[invalid="true"] { border: 1px solid {bg/danger}; }
 QLineEdit[search="true"] { padding-left: 36px; }
 QLineEdit[search="true"]:focus { padding-left: 35px; }
-QComboBox::drop-down { border: none; width: 28px; }
-QComboBox::down-arrow { image: none; }
+QComboBox::drop-down, QDateEdit::drop-down { border: none; width: 28px; }
+QComboBox::down-arrow, QDateEdit::down-arrow { image: none; }
 QComboBox QAbstractItemView {
     background: {bg/app};
     border: 1px solid {border/default};
@@ -245,6 +265,19 @@ QComboBox QAbstractItemView {
     selection-background-color: {bg/hover};
     selection-color: {text/primary};
 }
+
+/* Календарь даты (П3 · 04в) */
+QCalendarWidget QWidget#qt_calendar_navigationbar { background: {bg/app}; }
+QCalendarWidget QToolButton {
+    background: transparent; color: {text/primary}; border: none; font-weight: 600;
+    padding: 4px 8px;
+}
+QCalendarWidget QToolButton:hover { background: {bg/hover}; border-radius: 6px; }
+QCalendarWidget QAbstractItemView {
+    background: {bg/app}; color: {text/primary}; outline: none;
+    selection-background-color: {bg/brand}; selection-color: {text/on-brand};
+}
+QCalendarWidget QAbstractItemView:disabled { color: {text/disabled}; }
 
 /* Segmented control */
 QFrame#Segmented { background: {bg/muted}; border-radius: 8px; }
@@ -314,6 +347,21 @@ QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: {border/strong}; border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+
+/* История (П3): строки записей, пропуски, длинные записи, нижняя строка раздела */
+QFrame[historyRow] { background: transparent; border: 1px solid transparent; border-radius: 8px; }
+QFrame[historyRow="entry"][hovered="true"], QFrame[historyRow="entry"]:focus {
+    background: {bg/subtle};
+}
+QFrame[historyRow="gap"] { background: {bg/brand-subtle}; border: 1px dashed {border/brand}; }
+QFrame[historyRow="long"] { background: {bg/warning-subtle}; }
+QFrame#PageFooter { background: {bg/subtle}; border: none; border-top: 1px solid {border/default}; }
+QFrame#Snackbar { background: {bg/inverse}; border-radius: 8px; }
+QPushButton[snackbarAction="true"] {
+    background: transparent; border: none; color: {text/brand-inverse}; font-weight: 600;
+    padding: 2px 4px;
+}
+QToolButton[snackbarClose="true"] { background: transparent; border: none; padding: 2px; }
 
 /* Dialog */
 QFrame#DialogCard {

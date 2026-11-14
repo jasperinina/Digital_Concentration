@@ -4,7 +4,9 @@
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+
+from app.timetracking.formatting import MONTHS_GENITIVE
 
 
 class TimeTrackingError(Exception):
@@ -51,3 +53,14 @@ class HasTimeEntriesError(TimeTrackingError):
         super().__init__(f"Есть записи учета: {entry_count}")
         self.entry_count = entry_count
         self.tracked_seconds = tracked_seconds
+
+
+class DayLockedError(TimeTrackingError):
+    """Правка задевает подтвержденный день: сначала его нужно разблокировать (П3 · 05б)."""
+
+    def __init__(self, day: date) -> None:
+        super().__init__(
+            f"{day.day} {MONTHS_GENITIVE[day.month - 1]} уже подтверждён — "
+            "разблокируйте день, чтобы изменить записи"
+        )
+        self.day = day
