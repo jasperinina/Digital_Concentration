@@ -3,7 +3,7 @@
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 
 @dataclass(frozen=True)
@@ -44,3 +44,16 @@ def progress_percent(tracked_seconds: float, planned_minutes: int | None) -> int
         return None
     # округление «половина вверх», а не банковское: 32,5 % → 33 %
     return math.floor(tracked_seconds / (planned_minutes * 60) * 100 + 0.5)
+
+
+def month_period(moment: datetime) -> Period:
+    """Календарный месяц, в который попадает moment, в его часовом поясе (для
+    «Учтено в ноябре» берется местное время пользователя). Границы — в UTC."""
+    if moment.tzinfo is None:
+        raise ValueError("Ожидается время с часовым поясом")
+    start = moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if start.month == 12:
+        end = start.replace(year=start.year + 1, month=1)
+    else:
+        end = start.replace(month=start.month + 1)
+    return Period(start.astimezone(UTC), end.astimezone(UTC))

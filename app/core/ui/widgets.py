@@ -136,6 +136,7 @@ class Page(QWidget):
 
         header = QVBoxLayout()
         header.setSpacing(6)
+        self.header = header  # заголовок и строка мета под ним
         self.title_label = text(title, "display")
         self.subtitle_label = text(subtitle, "body-secondary")
         self.subtitle_label.setVisible(bool(subtitle))
@@ -158,8 +159,14 @@ class EmptyState(QWidget):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.addStretch(1)
-        for label in (text(title, "heading"), text(caption, "body-secondary")):
+        self.title_label = text(title, "heading")
+        self.caption_label = text(caption, "body-secondary")
+        for label in (self.title_label, self.caption_label):
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             label.setWordWrap(True)
             layout.addWidget(label)
         layout.addStretch(1)
+
+    def set_text(self, title: str, caption: str = "") -> None:
+        self.title_label.setText(title)
+        self.caption_label.setText(caption)

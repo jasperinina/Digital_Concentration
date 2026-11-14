@@ -26,12 +26,16 @@ LIGHT: dict[str, str] = {
     "bg/backdrop": "#f6f7f9",  # нет в макете
     "bg/brand": "#4f4fd6",
     "bg/brand-muted": "#e2e3ff",
-    "bg/brand-subtle": "#f0f0ff",  # нет в макете
+    "bg/brand-subtle": "#f0f0ff",
     "bg/positive": "#22a35a",
     "bg/positive-subtle": "#ecfdf3",
     "bg/warning": "#f59e0b",
     "bg/warning-subtle": "#fff8eb",
     "bg/danger": "#dc2626",
+    "bg/danger-subtle": "#fef2f2",
+    "bg/brand-hover": "#4343c0",  # нет в макете
+    "bg/danger-hover": "#c81e1e",  # нет в макете
+    "bg/scrim": "rgba(16, 24, 40, 92)",  # Scrim 36 % («Спецификации»)
     "text/primary": "#1b1e24",
     "text/secondary": "#5a6270",
     "text/tertiary": "#79818f",
@@ -51,6 +55,7 @@ LIGHT: dict[str, str] = {
     "border/default": "#e2e5ea",
     "border/strong": "#cdd2da",
     "border/brand": "#4f4fd6",  # нет в макете
+    "border/focus": "#6366ea",
     "data/idle": "#e2e5ea",
     "data/disputed": "#d97706",
     "project/indigo": "#6366ea",
@@ -71,6 +76,9 @@ DARK: dict[str, str] = {
     "bg/brand-subtle": "#1c1b45",
     "bg/positive-subtle": "#0e2a1a",
     "bg/warning-subtle": "#2e2208",
+    "bg/danger-subtle": "#2c1214",  # нет в макете
+    "bg/brand-hover": "#5254d8",  # нет в макете
+    "bg/scrim": "rgba(0, 0, 0, 120)",  # нет в макете
     "text/primary": "#f6f7f9",
     "text/secondary": "#a3aab6",
     "text/tertiary": "#79818f",
@@ -88,6 +96,7 @@ DARK: dict[str, str] = {
     "border/default": "#2d323b",
     "border/strong": "#434a56",
     "border/brand": "#8183f4",
+    "border/focus": "#8183f4",  # нет в макете
     "data/idle": "#434a56",
 }
 
@@ -117,6 +126,19 @@ TEXT_ROLES: dict[str, tuple[int, int, str]] = {
     "status-positive": (12, 500, "text/positive"),
     "status-warning": (12, 500, "text/warning"),
     "status-brand": (12, 500, "text/brand"),
+    "label": (14, 500, "text/primary"),  # подпись поля формы
+    "help": (12, 400, "text/tertiary"),  # пояснение под полем
+    "error": (12, 400, "text/danger"),
+    "column": (12, 500, "text/tertiary"),  # заголовок столбца таблицы
+    "cell": (14, 400, "text/primary"),
+    "cell-medium": (14, 500, "text/primary"),
+    "cell-secondary": (14, 400, "text/secondary"),
+    "cell-muted": (14, 400, "text/tertiary"),
+    "caption-regular-secondary": (12, 400, "text/secondary"),
+    "caption-danger": (12, 400, "text/danger"),
+    "menu": (14, 400, "text/primary"),
+    "menu-danger": (14, 400, "text/danger"),
+    "numeric-large": (20, 600, "text/primary"),
 }
 
 # Индикатор Status: тон → (фон, точка)
@@ -169,6 +191,115 @@ QToolButton[iconButton="true"]:hover {
 }
 QFrame#FocusIndicator {
     background: {bg/brand-subtle};
+    border-radius: 6px;
+}
+
+/* Button: Primary, Secondary, Ghost, Danger */
+QPushButton[kind] {
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-weight: 500;
+    min-height: 20px;
+}
+QPushButton[kind="primary"] { background: {bg/brand}; color: {text/on-brand}; border: none; }
+QPushButton[kind="primary"]:hover { background: {bg/brand-hover}; }
+QPushButton[kind="secondary"] {
+    background: {bg/app}; color: {text/primary}; border: 1px solid {border/strong};
+    padding: 7px 15px;
+}
+QPushButton[kind="secondary"]:hover { background: {bg/hover}; }
+QPushButton[kind="ghost"] { background: transparent; color: {text/primary}; border: none; }
+QPushButton[kind="ghost"]:hover { background: {bg/hover}; }
+QPushButton[kind="danger"] { background: {bg/danger}; color: {text/on-brand}; border: none; }
+QPushButton[kind="danger"]:hover { background: {bg/danger-hover}; }
+QPushButton[kind]:disabled { background: {bg/muted}; color: {text/disabled}; border: none; }
+QPushButton[kind]:focus { outline: none; }
+
+/* Input, Select, Search */
+QLineEdit, QComboBox {
+    background: {bg/app};
+    border: 1px solid {border/strong};
+    border-radius: 8px;
+    padding: 8px 12px;
+    color: {text/primary};
+    selection-background-color: {bg/brand-muted};
+    selection-color: {text/primary};
+}
+QLineEdit:focus, QComboBox:focus { border: 2px solid {border/focus}; padding: 7px 11px; }
+QLineEdit[invalid="true"] { border: 1px solid {bg/danger}; }
+QLineEdit[search="true"] { padding-left: 36px; }
+QLineEdit[search="true"]:focus { padding-left: 35px; }
+QComboBox::drop-down { border: none; width: 28px; }
+QComboBox::down-arrow { image: none; }
+QComboBox QAbstractItemView {
+    background: {bg/app};
+    border: 1px solid {border/default};
+    border-radius: 8px;
+    padding: 4px;
+    outline: none;
+    selection-background-color: {bg/hover};
+    selection-color: {text/primary};
+}
+
+/* Segmented control */
+QFrame#Segmented { background: {bg/muted}; border-radius: 8px; }
+QPushButton[segment="true"] {
+    background: transparent; border: none; border-radius: 6px;
+    padding: 4px 12px; color: {text/secondary}; font-weight: 500;
+}
+QPushButton[segment="true"]:checked { background: {bg/app}; color: {text/primary}; }
+QPushButton[segment="true"]:focus { outline: none; }
+
+/* Card, Note, таблица */
+QFrame#Card {
+    background: {bg/app};
+    border: 1px solid {border/default};
+    border-radius: 12px;
+}
+QFrame[note="info"] { background: {bg/subtle}; border-radius: 12px; }
+QFrame[note="warning"] { background: {bg/warning-subtle}; border-radius: 12px; }
+QFrame#TableHeader { background: transparent; }
+QFrame[tableRow="true"] {
+    background: transparent;
+    border: none;
+    border-top: 1px solid {border/default};
+}
+QFrame[tableRow="true"][hovered="true"] { background: {bg/subtle}; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: {border/strong}; border-radius: 3px; min-height: 24px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+
+/* Dialog */
+QFrame#DialogCard {
+    background: {bg/app};
+    border: 1px solid {border/default};
+    border-radius: 12px;
+}
+QFrame#DialogFooter {
+    background: {bg/subtle};
+    border-top: 1px solid {border/default};
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+}
+QFrame[dialogIcon] { border-radius: 20px; }
+QFrame[dialogIcon="brand"] { background: {bg/brand-subtle}; }
+QFrame[dialogIcon="danger"] { background: {bg/danger-subtle}; }
+QFrame[dialogIcon="warning"] { background: {bg/warning-subtle}; }
+
+/* Menu */
+QMenu {
+    background: {bg/app};
+    border: 1px solid {border/default};
+    border-radius: 8px;
+    padding: 4px;
+}
+QMenu::separator { height: 1px; background: {border/default}; margin: 2px 0; }
+QWidget#MenuItem { border-radius: 6px; }
+QWidget#MenuItem[hovered="true"] { background: {bg/hover}; }
+QToolTip {
+    background: {text/primary}; color: {bg/app}; border: none; padding: 4px 8px;
     border-radius: 6px;
 }
 %(roles)s

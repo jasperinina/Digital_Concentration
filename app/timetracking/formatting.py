@@ -1,5 +1,17 @@
-"""Форматирование длительностей и количеств так, как в макетах:
-«18 ч 20 мин», «45 мин», «0:12:05», «из 1,5 ч», «3 задачи»."""
+"""Форматирование длительностей, дат и количеств так, как в макетах:
+«18 ч 20 мин», «45 мин», «0:12:05», «из 1,5 ч», «3 задачи», «вчера», «6 ноября»."""
+
+import re
+from datetime import datetime, timedelta
+
+MONTHS_GENITIVE = (
+    "января", "февраля", "марта", "апреля", "мая", "июня",
+    "июля", "августа", "сентября", "октября", "ноября", "декабря",
+)  # fmt: skip
+MONTHS_PREPOSITIONAL = (
+    "январе", "феврале", "марте", "апреле", "мае", "июне",
+    "июле", "августе", "сентябре", "октябре", "ноябре", "декабре",
+)  # fmt: skip
 
 
 def format_duration(seconds: float) -> str:
@@ -44,3 +56,64 @@ def plural(count: int, one: str, few: str, many: str) -> str:
     else:
         word = many
     return f"{count} {word}"
+
+
+_HOURS = r"(?:ч|час|часа|часов|h)"
+_MINUTES = r"(?:м|мин|минут|минуты|минута|m|min)"
+_DURATION_PATTERNS = (
+    # «1:30»
+    (re.compile(r"^(\d+):([0-5]\d)$"), lambda h, m: int(h) * 60 + int(m)),
+    # «2 ч 30 мин», «2ч30м»
+    (
+        re.compile(rf"^(\d+)\s*{_HOURS}\.?\s*(\d+)\s*{_MINUTES}\.?$"),
+        lambda h, m: int(h) * 60 + int(m),
+    ),
+    # «90 мин»
+    (re.compile(rf"^(\d+)\s*{_MINUTES}\.?$"), lambda m: int(m)),
+    # «44», «44 ч», «1,5 ч», «1.5»
+    (
+        re.compile(rf"^(\d+(?:[.,]\d+)?)\s*(?:{_HOURS}\.?)?$"),
+        lambda h: round(float(h.replace(",", ".")) * 60),
+    ),
+)
+
+
+def parse_duration(value: str) -> int | None:
+    """Разбор длительности из поля «План» в минуты. Число без единиц — часы
+    (в макетах план задается в часах). Пустая строка — None.
+    Непонятная строка — ValueError."""
+    value = value.strip().lower()
+    if not value:
+        return None
+    for pattern, convert in _DURATION_PATTERNS:
+        match = pattern.match(value)
+        if match:
+            return convert(*match.groups())
+    raise ValueError("Например: 40 ч, 1,5 ч, 90 мин или 1:30")
+
+
+def format_plan_input(minutes: int | None) -> str:
+    """Значение для поля «План»: «44 ч», «1,5 ч», «2 ч 15 мин»."""
+    if not minutes:
+        return ""
+    hours, rest = divmod(minutes, 60)
+    if rest == 0:
+        return f"{hours} ч"
+    if rest == 30:
+        return f"{hours},5 ч"
+    return format_duration(minutes * 60)
+
+
+def relative_day(moment: datetime | None, now: datetime) -> str:
+    """«сегодня», «вчера», «6 ноября», «6 ноября 2025» — в часовом поясе now.
+    Для отсутствующей даты — «—»."""
+    if moment is None:
+        return "—"
+    day = moment.astimezone(now.tzinfo).date()
+    today = now.date()
+    if day == today:
+        return "сегодня"
+    if day == today - timedelta(days=1):
+        return "вчера"
+    label = f"{day.day} {MONTHS_GENITIVE[day.month - 1]}"
+    return label if day.year == today.year else f"{label} {day.year}"

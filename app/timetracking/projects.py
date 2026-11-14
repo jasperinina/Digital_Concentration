@@ -93,6 +93,10 @@ class ProjectSummary:
         return progress_percent(self.tracked_seconds, self.planned_minutes)
 
     @property
+    def is_over_plan(self) -> bool:
+        return self.progress is not None and self.progress > 100
+
+    @property
     def task_counts(self) -> dict[TaskState, int]:
         counts = Counter(t.state for t in self.tasks)
         return {state: counts.get(state, 0) for state in TaskState}
@@ -170,6 +174,38 @@ class ProjectService:
             _ensure_no_running_timer(session, project_id=project_id)
             if project.archived_at is None:
                 project.archived_at = self._clock.now()
+
+    def complete(self, project_id: int) -> None:
+        """«Завершить и сдать»: статус «Завершён», проект уходит в архив.
+        Сравнение плана и факта при сдаче (П5 · 05) — следующий этап."""
+        with self._session_factory.begin() as session:
+            project = _get_project(session, project_id)
+            _ensure_no_running_timer(session, project_id=project_id)
+            project.status = ProjectStatus.COMPLETED
+            if project.archived_at is None:
+                project.archived_at = self._clock.now()
+
+    def duplicate(self, project_id: int) -> Project:
+        """Копия проекта с задачами и планом, без записей учета. Продуктовое
+        предположение: копия активна, задачи начинаются заново («Не начата»)."""
+        with self._session_factory.begin() as session:
+            source = session.get(Project, project_id, options=[selectinload(Project.tasks)])
+            if source is None:
+                raise NotFoundError("Проект не найден")
+            copy = Project(
+                name=clean_name(f"{source.name} (копия)"[:NAME_MAX_LENGTH]),
+                client=source.client,
+                description=source.description,
+                planned_minutes=source.planned_minutes,
+                color=source.color,
+                status=ProjectStatus.ACTIVE,
+            )
+            copy.tasks = [
+                Task(name=t.name, planned_minutes=t.planned_minutes) for t in source.tasks
+            ]
+            session.add(copy)
+            session.flush()
+            return copy
 
     def unarchive(self, project_id: int) -> None:
         with self._session_factory.begin() as session:

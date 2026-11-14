@@ -23,11 +23,13 @@ from PySide6.QtWidgets import (
 from sqlalchemy.orm import sessionmaker
 
 from app.core.events import timer_events
+from app.core.integration import FocusInfoFromDb
 from app.core.ui.sidebar import NavSection, Sidebar
 from app.core.ui.widgets import EmptyState, Page
 from app.timetracking.clock import Clock
 from app.timetracking.module import TimeTracking
 from app.timetracking.ui.controller import TimerController
+from app.timetracking.ui.projects.section import ProjectsSection
 from app.timetracking.ui.timer_card import TimerCard
 
 APP_TITLE = "NormDev — учет времени и концентрация"
@@ -96,9 +98,20 @@ class MainWindow(QMainWindow):
     def show_section(self, key: str) -> None:
         if self.sidebar.current() != key:
             self.sidebar.items[key].setChecked(True)
-        self.pages.setCurrentWidget(self.page_by_section[key])
+        page = self.page_by_section[key]
+        if self.pages.currentWidget() is page and isinstance(page, ProjectsSection):
+            page.reset()  # повторный выбор раздела возвращает к его началу
+        self.pages.setCurrentWidget(page)
 
     def _build_page(self, section: NavSection) -> QWidget:
+        if section.key == "projects":
+            self.projects = ProjectsSection(
+                self.timetracking,
+                self.timer_controller,
+                FocusInfoFromDb(self.session_factory),
+                open_focus=lambda: self.show_section("focus"),
+            )
+            return self.projects
         if section.key == "focus":
             page = Page(section.title)
             page.body.addWidget(self._build_focus_tab())
