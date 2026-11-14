@@ -1,12 +1,20 @@
-"""Главное окно приложения и значок в области уведомлений."""
+"""Главное окно приложения и значок в области уведомлений.
+
+Каркас по макетам: боковое меню 240 px (логотип, текущий таймер, разделы,
+«Настройки» внизу) и область раздела справа. Разделы учета времени — подсистема
+app.timetracking, раздел «Фокус» — подсистема app.focus (вкладки «Профили /
+Активная сессия / История»).
+"""
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMenu,
+    QStackedWidget,
     QStyle,
     QSystemTrayIcon,
     QTabWidget,
@@ -14,7 +22,27 @@ from PySide6.QtWidgets import (
 )
 from sqlalchemy.orm import sessionmaker
 
+from app.core.events import timer_events
+from app.core.ui.sidebar import NavSection, Sidebar
+from app.core.ui.widgets import EmptyState, Page
+from app.timetracking.clock import Clock
+from app.timetracking.module import TimeTracking
+from app.timetracking.ui.controller import TimerController
+from app.timetracking.ui.timer_card import TimerCard
+
 APP_TITLE = "NormDev — учет времени и концентрация"
+
+# Разделы бокового меню в порядке макетов
+SECTIONS = [
+    NavSection("today", "Сегодня", "clock"),
+    NavSection("history", "История", "history"),
+    NavSection("projects", "Проекты", "folder"),
+    NavSection("reports", "Отчёты", "file-text"),
+    NavSection("stats", "Статистика", "chart"),
+    NavSection("focus", "Фокус", "target"),
+    NavSection("settings", "Настройки", "settings", bottom=True),
+]
+DEFAULT_SECTION = "today"
 
 
 def placeholder(text: str) -> QWidget:
@@ -24,23 +52,58 @@ def placeholder(text: str) -> QWidget:
     return label
 
 
+def section_stub(title: str) -> Page:
+    """Раздел, который еще не реализован."""
+    page = Page(title)
+    page.body.addWidget(EmptyState("Раздел в разработке", "Появится в следующих версиях"))
+    return page
+
+
 class MainWindow(QMainWindow):
-    def __init__(self, session_factory: sessionmaker) -> None:
+    def __init__(self, session_factory: sessionmaker, clock: Clock | None = None) -> None:
         super().__init__()
         self.session_factory = session_factory
         self.setWindowTitle(APP_TITLE)
-        self.resize(1000, 640)
+        self.setMinimumSize(1024, 680)
+        self.resize(1280, 800)
 
-        self.tabs = QTabWidget()
-        self.tabs.addTab(placeholder("Подсистема учета времени — в разработке"), "Учет времени")
-        self.tabs.addTab(self._build_focus_tab(), "Концентрация")
-        self.tabs.setCurrentIndex(1)
-        self.setCentralWidget(self.tabs)
+        self.timetracking = TimeTracking(session_factory, clock, timer_events)
+        self.timer_controller = TimerController(
+            self.timetracking.timer, self.timetracking.clock, self
+        )
+        self.timer_card = TimerCard(self.timer_controller)
 
-        self.focus_status = QLabel("Концентрация не активна")
-        self.statusBar().addPermanentWidget(self.focus_status)
+        self.sidebar = Sidebar(SECTIONS, self.timer_card)
+        self.pages = QStackedWidget(objectName="Pages")
+        self.page_by_section: dict[str, QWidget] = {}
+        for section in SECTIONS:
+            page = self._build_page(section)
+            self.page_by_section[section.key] = page
+            self.pages.addWidget(page)
+        self.sidebar.section_selected.connect(self.show_section)
+
+        central = QWidget(objectName="Content")
+        layout = QHBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.sidebar)
+        layout.addWidget(self.pages, 1)
+        self.setCentralWidget(central)
+        self.sidebar.select(DEFAULT_SECTION)
 
         self.tray = self._build_tray()
+
+    def show_section(self, key: str) -> None:
+        if self.sidebar.current() != key:
+            self.sidebar.items[key].setChecked(True)
+        self.pages.setCurrentWidget(self.page_by_section[key])
+
+    def _build_page(self, section: NavSection) -> QWidget:
+        if section.key == "focus":
+            page = Page(section.title)
+            page.body.addWidget(self._build_focus_tab())
+            return page
+        return section_stub(section.title)
 
     def _build_focus_tab(self) -> QWidget:
         self.focus_tabs = QTabWidget()

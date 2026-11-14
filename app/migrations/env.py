@@ -10,6 +10,7 @@ from alembic import context
 
 import app.core.models  # noqa: F401  регистрация таблиц в метаданных
 import app.focus.domain.models  # noqa: F401
+import app.timetracking.models  # noqa: F401
 from app.core.db import Base, create_db_engine, default_db_path
 
 config = context.config

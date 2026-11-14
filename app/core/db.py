@@ -2,9 +2,10 @@
 
 import os
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 
-from sqlalchemy import DateTime, Engine, MetaData, create_engine, event
+from sqlalchemy import DateTime, Engine, Enum, MetaData, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
@@ -45,6 +46,20 @@ class UTCDateTime(TypeDecorator):
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def str_enum_column(enum_cls: type[StrEnum]) -> Enum:
+    """Столбец для перечисления: значения хранятся строками, допустимые значения
+    проверяются ограничением CHECK. Повторяет enum_column из app.focus, чтобы общие
+    модели не зависели от подсистемы концентрации."""
+    return Enum(
+        enum_cls,
+        name=enum_cls.__name__.lower(),
+        native_enum=False,
+        create_constraint=True,
+        length=20,
+        values_callable=lambda e: [m.value for m in e],
+    )
 
 
 def default_db_path() -> Path:

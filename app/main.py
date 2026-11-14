@@ -4,11 +4,13 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app.core.db import default_db_path, init_db
 from app.core.main_window import APP_TITLE, MainWindow
+from app.core.ui.theme import theme
 
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("NormDev")
+    theme().install(app)
 
     try:
         session_factory = init_db()

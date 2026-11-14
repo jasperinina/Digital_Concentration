@@ -1,0 +1,266 @@
+"""Тема оформления по токенам макетов Figma (коллекция Color, режимы Light и Dark).
+
+Имена токенов совпадают с переменными Figma (bg/app, text/secondary, …), поэтому
+значение из макета находится поиском по имени. Цвета в коде виджетов не задаются:
+виджет получает роль (свойство role) или берет токен из текущей темы.
+
+Тема по умолчанию следует системе (правило со страницы «Спецификации»).
+"""
+
+import re
+from enum import StrEnum
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication, QWidget
+
+FONT_FAMILY = '"Inter", "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", "Helvetica Neue"'
+
+# Значения, отмеченные «нет в макете», в выгрузке переменных не встретились и подобраны
+# по соседним токенам; сверить с коллекцией Color при следующем проходе по макетам.
+LIGHT: dict[str, str] = {
+    "bg/app": "#ffffff",
+    "bg/subtle": "#f6f7f9",
+    "bg/muted": "#eef0f3",
+    "bg/hover": "#eef0f3",
+    "bg/backdrop": "#f6f7f9",  # нет в макете
+    "bg/brand": "#4f4fd6",
+    "bg/brand-muted": "#e2e3ff",
+    "bg/brand-subtle": "#f0f0ff",  # нет в макете
+    "bg/positive": "#22a35a",
+    "bg/positive-subtle": "#ecfdf3",
+    "bg/warning": "#f59e0b",
+    "bg/warning-subtle": "#fff8eb",
+    "bg/danger": "#dc2626",
+    "text/primary": "#1b1e24",
+    "text/secondary": "#5a6270",
+    "text/tertiary": "#79818f",
+    "text/disabled": "#a3aab6",
+    "text/brand": "#4f4fd6",
+    "text/on-brand": "#ffffff",
+    "text/positive": "#166534",
+    "text/warning": "#b45309",
+    "text/danger": "#b91c1c",
+    "icon/primary": "#2d323b",
+    "icon/secondary": "#79818f",
+    "icon/brand": "#4f4fd6",
+    "icon/on-brand": "#ffffff",
+    "icon/positive": "#22a35a",  # нет в макете
+    "icon/warning": "#d97706",  # нет в макете
+    "icon/danger": "#dc2626",
+    "border/default": "#e2e5ea",
+    "border/strong": "#cdd2da",
+    "border/brand": "#4f4fd6",  # нет в макете
+    "data/idle": "#e2e5ea",
+    "data/disputed": "#d97706",
+    "project/indigo": "#6366ea",
+    "project/teal": "#14b8a6",
+    "project/orange": "#f97316",
+    "project/pink": "#ec4899",
+}
+
+DARK: dict[str, str] = {
+    **LIGHT,
+    "bg/app": "#1b1e24",
+    "bg/subtle": "#121419",
+    "bg/muted": "#2d323b",
+    "bg/hover": "#23272f",
+    "bg/backdrop": "#121419",
+    "bg/brand": "#6366ea",
+    "bg/brand-muted": "#2f2f75",
+    "bg/brand-subtle": "#1c1b45",
+    "bg/positive-subtle": "#0e2a1a",
+    "bg/warning-subtle": "#2e2208",
+    "text/primary": "#f6f7f9",
+    "text/secondary": "#a3aab6",
+    "text/tertiary": "#79818f",
+    "text/disabled": "#5a6270",
+    "text/brand": "#a5a6fb",
+    "text/positive": "#6cd59a",
+    "text/warning": "#fbc65c",
+    "text/danger": "#f87171",  # нет в макете
+    "icon/primary": "#eef0f3",
+    "icon/secondary": "#a3aab6",
+    "icon/brand": "#a5a6fb",
+    "icon/positive": "#6cd59a",
+    "icon/warning": "#fbc65c",
+    "icon/danger": "#f87171",  # нет в макете
+    "border/default": "#2d323b",
+    "border/strong": "#434a56",
+    "border/brand": "#8183f4",
+    "data/idle": "#434a56",
+}
+
+
+class ThemeMode(StrEnum):
+    SYSTEM = "system"
+    LIGHT = "light"
+    DARK = "dark"
+
+
+# Текстовые стили макета: роль → (размер, насыщенность, токен цвета)
+TEXT_ROLES: dict[str, tuple[int, int, str]] = {
+    "display": (28, 600, "text/primary"),
+    "title": (20, 600, "text/primary"),
+    "heading": (16, 600, "text/primary"),
+    "body": (14, 400, "text/primary"),
+    "body-medium": (14, 500, "text/primary"),
+    "body-secondary": (14, 400, "text/secondary"),
+    "caption": (12, 400, "text/tertiary"),
+    "caption-secondary": (12, 500, "text/secondary"),
+    "numeric": (20, 600, "text/primary"),
+    "numeric-disabled": (20, 600, "text/disabled"),
+    "nav": (14, 500, "text/secondary"),
+    "nav-active": (14, 600, "text/brand"),
+    # тона индикатора Status
+    "status-neutral": (12, 500, "text/secondary"),
+    "status-positive": (12, 500, "text/positive"),
+    "status-warning": (12, 500, "text/warning"),
+    "status-brand": (12, 500, "text/brand"),
+}
+
+# Индикатор Status: тон → (фон, точка)
+STATUS_TONES: dict[str, tuple[str, str]] = {
+    "neutral": ("bg/muted", "border/strong"),
+    "positive": ("bg/positive-subtle", "bg/positive"),
+    "warning": ("bg/warning-subtle", "bg/warning"),
+    "brand": ("bg/brand-subtle", "bg/brand"),
+}
+
+STYLESHEET = """
+QWidget {
+    font-family: %(font)s;
+    font-size: 14px;
+    color: {text/primary};
+}
+QMainWindow, QWidget#Content, QStackedWidget#Pages {
+    background: {bg/app};
+}
+QWidget#Sidebar {
+    background: {bg/subtle};
+    border-right: 1px solid {border/default};
+}
+QFrame#TimerCard {
+    background: {bg/app};
+    border: 1px solid {border/default};
+    border-radius: 12px;
+}
+QPushButton[nav="true"] {
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+}
+QPushButton[nav="true"]:hover {
+    background: {bg/hover};
+}
+QPushButton[nav="true"]:checked {
+    background: {bg/brand-muted};
+}
+QPushButton[nav="true"]:focus {
+    outline: none;
+}
+QToolButton[iconButton="true"] {
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+}
+QToolButton[iconButton="true"]:hover {
+    background: {bg/hover};
+}
+QFrame#FocusIndicator {
+    background: {bg/brand-subtle};
+    border-radius: 6px;
+}
+%(roles)s
+%(tones)s
+"""
+
+
+def _role_rules() -> str:
+    return "\n".join(
+        f'QLabel[role="{role}"] {{ font-size: {size}px; font-weight: {weight}; '
+        f"color: {{{token}}}; background: transparent; }}"
+        for role, (size, weight, token) in TEXT_ROLES.items()
+    )
+
+
+def _tone_rules() -> str:
+    return "\n".join(
+        f'QFrame[status="{tone}"] {{ background: {{{bg}}}; border-radius: 12px; }}\n'
+        f'QFrame[status="{tone}"] QFrame#StatusDot {{ background: {{{dot}}}; border-radius: 4px; }}'
+        for tone, (bg, dot) in STATUS_TONES.items()
+    )
+
+
+_TOKEN = re.compile(r"\{([a-z\-]+/[a-z\-]+)\}")
+
+
+def build_stylesheet(tokens: dict[str, str]) -> str:
+    template = STYLESHEET % {"font": FONT_FAMILY, "roles": _role_rules(), "tones": _tone_rules()}
+    return _TOKEN.sub(lambda m: tokens[m.group(1)], template)
+
+
+def set_role(widget: QWidget, name: str, value: str) -> None:
+    """Меняет динамическое свойство, по которому QSS выбирает оформление, и
+    пересчитывает стиль (без этого Qt не применит новое правило)."""
+    if widget.property(name) == value:
+        return
+    widget.setProperty(name, value)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+class ThemeManager(QObject):
+    """Текущая тема приложения. Виджеты, рисующие цвет сами (иконки, шкалы),
+    подписываются на changed и перерисовываются."""
+
+    changed = Signal()
+
+    def __init__(self, mode: ThemeMode = ThemeMode.SYSTEM) -> None:
+        super().__init__()
+        self._mode = mode
+        self._tokens = LIGHT
+        hints = QGuiApplication.styleHints()
+        hints.colorSchemeChanged.connect(lambda _scheme: self._apply())
+
+    @property
+    def mode(self) -> ThemeMode:
+        return self._mode
+
+    @property
+    def is_dark(self) -> bool:
+        return self._tokens is DARK
+
+    def set_mode(self, mode: ThemeMode) -> None:
+        self._mode = mode
+        self._apply()
+
+    def color(self, token: str) -> str:
+        return self._tokens[token]
+
+    def install(self, app: QApplication) -> None:
+        # Fusion выглядит одинаково на Windows и macOS (требование НФТ-1)
+        app.setStyle("Fusion")
+        self._apply()
+
+    def _apply(self) -> None:
+        dark = self._mode is ThemeMode.DARK or (
+            self._mode is ThemeMode.SYSTEM
+            and QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        )
+        self._tokens = DARK if dark else LIGHT
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.setStyleSheet(build_stylesheet(self._tokens))
+        self.changed.emit()
+
+
+_manager: ThemeManager | None = None
+
+
+def theme() -> ThemeManager:
+    """Общий экземпляр темы (создается при первом обращении, нужен QApplication)."""
+    global _manager
+    if _manager is None:
+        _manager = ThemeManager()
+    return _manager
