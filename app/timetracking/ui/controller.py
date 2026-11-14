@@ -14,11 +14,16 @@ from app.timetracking.timer import HEARTBEAT_INTERVAL_S, TimerService, TimerStat
 
 log = logging.getLogger(__name__)
 
+# Секундный тик, пришедший позже этого срока, означает сон компьютера или зависание:
+# конец сессии надо уточнить у пользователя (П2 · 08)
+SLEEP_GAP_S = 120
+
 
 class TimerController(QObject):
     status_changed = Signal(object)  # TimerStatus
     tick = Signal()  # раз в секунду, пока идет учет
     error = Signal(str)  # текст ошибки для пользователя
+    unfinished_detected = Signal()  # после сна осталась открытая запись
 
     def __init__(self, timer: TimerService, clock: Clock, parent: QObject | None = None):
         super().__init__(parent)
@@ -29,7 +34,8 @@ class TimerController(QObject):
 
         self._ticker = QTimer(self)
         self._ticker.setInterval(1000)
-        self._ticker.timeout.connect(self.tick)
+        self._ticker.timeout.connect(self._on_tick)
+        self._last_tick = clock.now()
         self._heartbeat = QTimer(self)
         self._heartbeat.setInterval(HEARTBEAT_INTERVAL_S * 1000)
         self._heartbeat.timeout.connect(self._save_heartbeat)
@@ -78,6 +84,16 @@ class TimerController(QObject):
 
     # --- внутреннее ---
 
+    def _on_tick(self) -> None:
+        now = self._clock.now()
+        slept = (now - self._last_tick).total_seconds() > SLEEP_GAP_S
+        self._last_tick = now
+        if slept and self._status.state is TimerState.RUNNING:
+            self._set_status(self._timer.mark_unfinished())
+            self.unfinished_detected.emit()
+            return
+        self.tick.emit()
+
     def _run(self, action) -> bool:
         try:
             status = action()
@@ -102,6 +118,7 @@ class TimerController(QObject):
         running = self._status.state is TimerState.RUNNING
         for qtimer in (self._ticker, self._heartbeat):
             if running and not qtimer.isActive():
+                self._last_tick = self._clock.now()
                 qtimer.start()
             elif not running:
                 qtimer.stop()

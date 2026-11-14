@@ -6,7 +6,7 @@
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -16,13 +16,14 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QRadioButton,
     QVBoxLayout,
     QWidget,
 )
 
 from app.core.ui.icons import pixmap
 from app.core.ui.theme import set_role, theme
-from app.core.ui.widgets import text
+from app.core.ui.widgets import StatusPill, text
 
 
 class _Field(QWidget):
@@ -124,7 +125,13 @@ class SegmentedControl(QFrame):
 
     changed = Signal(str)
 
-    def __init__(self, options: Sequence[tuple[str, str]], value: str | None = None, parent=None):
+    def __init__(
+        self,
+        options: Sequence[tuple[str, str]],
+        value: str | None = None,
+        compact: bool = False,
+        parent=None,
+    ):
         super().__init__(parent)
         self.setObjectName("Segmented")
         layout = QHBoxLayout(self)
@@ -135,6 +142,7 @@ class SegmentedControl(QFrame):
         for key, label in options:
             button = QPushButton(label)
             button.setProperty("segment", True)
+            button.setProperty("compact", compact)
             button.setCheckable(True)
             button.clicked.connect(lambda _=False, k=key: self._select(k))
             self._group.addButton(button)
@@ -157,3 +165,54 @@ class SegmentedControl(QFrame):
     def _select(self, key: str) -> None:
         self.set_value(key)
         self.changed.emit(key)
+
+
+class OptionCard(QFrame):
+    """Компонент Option card: вариант ответа с переключателем, заголовком,
+    пояснением и необязательной меткой («Рекомендуем»). Выбранная карточка —
+    фон bg/brand-subtle и рамка border/brand."""
+
+    selected = Signal()
+
+    def __init__(self, title: str, caption: str = "", badge: str = "", parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("OptionCard")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        root = QHBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(12)
+        self.radio = QRadioButton()
+        self.radio.toggled.connect(self._sync)
+        root.addWidget(self.radio, 0, Qt.AlignmentFlag.AlignTop)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        head = QHBoxLayout()
+        self.title = text(title, "body-medium")
+        head.addWidget(self.title, 1)
+        if badge:
+            head.addWidget(StatusPill(badge, "brand"), 0, Qt.AlignmentFlag.AlignTop)
+        texts.addLayout(head)
+        self.caption = text(caption, "body-secondary")
+        self.caption.setWordWrap(True)
+        self.caption.setVisible(bool(caption))
+        texts.addWidget(self.caption)
+        self.extra = QVBoxLayout()  # место для поля, которое нужно только этому варианту
+        texts.addLayout(self.extra)
+        root.addLayout(texts, 1)
+        self._sync()
+
+    def is_checked(self) -> bool:
+        return self.radio.isChecked()
+
+    def set_checked(self, checked: bool = True) -> None:
+        self.radio.setChecked(checked)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.set_checked()
+        super().mouseReleaseEvent(event)
+
+    def _sync(self) -> None:
+        set_role(self, "checked", "true" if self.radio.isChecked() else "false")
+        if self.radio.isChecked():
+            self.selected.emit()

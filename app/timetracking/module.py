@@ -4,6 +4,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.events import TimerEvents
 from app.timetracking.clock import Clock, SystemClock
+from app.timetracking.day import DayService
 from app.timetracking.entries import EntryService
 from app.timetracking.projects import ProjectService, TaskService
 from app.timetracking.timer import TimerService
@@ -21,3 +22,4 @@ class TimeTracking:
         self.entries = EntryService(session_factory, self.clock)
         self.projects = ProjectService(session_factory, self.clock)
         self.tasks = TaskService(session_factory, self.clock)
+        self.days = DayService(session_factory, self.clock)

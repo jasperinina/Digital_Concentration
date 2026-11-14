@@ -358,6 +358,29 @@ class TaskService:
             )
             return list(session.scalars(query))
 
+    def search(self, query: str, limit: int = 8) -> list[Task]:
+        """Поиск задачи для старта и переключения (трей): по задаче, проекту и клиенту,
+        только незавершенные задачи проектов вне архива. Сравнение в Python: LOWER
+        в SQLite не понимает кириллицу."""
+        needle = query.strip().casefold()
+        with self._session_factory() as session:
+            tasks = session.scalars(
+                select(Task)
+                .join(Project, Project.id == Task.project_id)
+                .options(selectinload(Task.project))
+                .where(Project.archived_at.is_(None), Task.state != TaskState.DONE)
+                .order_by(Task.id)
+            )
+            found = [
+                t
+                for t in tasks
+                if not needle
+                or needle in t.name.casefold()
+                or needle in t.project.name.casefold()
+                or needle in (t.project.client or "").casefold()
+            ]
+        return found[:limit]
+
     @staticmethod
     def _apply(task: Task, draft: TaskDraft) -> None:
         task.name = clean_name(draft.name)

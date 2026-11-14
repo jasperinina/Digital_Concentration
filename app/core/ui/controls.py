@@ -1,7 +1,7 @@
 """Кнопки, карточки, заметки и шкала прогресса по компонентам макета."""
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -40,6 +40,15 @@ class Button(QPushButton):
         self.setIconSize(QSize(16, 16))
         self._icon_name = icon
         theme().changed.connect(self._refresh)
+        self._refresh()
+
+    def set_content(self, label: str, icon: str | None = None) -> None:
+        """Сменить подпись и иконку (например, «Пауза» ↔ «Продолжить»)."""
+        self.label = label
+        self._icon_name = icon
+        self.setText(f" {label}" if icon else label)
+        if not icon:
+            self.setIcon(QIcon())
         self._refresh()
 
     def set_kind(self, kind: str) -> None:
@@ -102,7 +111,13 @@ class ProgressBar(QWidget):
         else:
             self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._percent = 0
+        self._color_token: str | None = None
         theme().changed.connect(self.update)
+
+    def set_color(self, token: str | None) -> None:
+        """Цвет заполнения вместо bg/brand (например, цвет проекта project/teal)."""
+        self._color_token = token
+        self.update()
 
     def set_percent(self, percent: int | None) -> None:
         self._percent = percent or 0
@@ -125,5 +140,6 @@ class ProgressBar(QWidget):
             fill.setWidth(max(rect.width() * min(self._percent, 100) / 100, rect.height()))
             path = QPainterPath()
             path.addRoundedRect(fill, radius, radius)
-            painter.fillPath(path, QColor(theme().color("bg/danger" if over else "bg/brand")))
+            token = "bg/danger" if over else (self._color_token or "bg/brand")
+            painter.fillPath(path, QColor(theme().color(token)))
         painter.end()

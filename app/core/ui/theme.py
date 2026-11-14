@@ -139,6 +139,11 @@ TEXT_ROLES: dict[str, tuple[int, int, str]] = {
     "menu": (14, 400, "text/primary"),
     "menu-danger": (14, 400, "text/danger"),
     "numeric-large": (20, 600, "text/primary"),
+    "numeric-brand": (20, 600, "text/brand"),
+    "numeric-warning": (20, 600, "text/warning"),
+    "numeric-muted": (20, 600, "text/secondary"),
+    "numeric-display": (28, 600, "text/primary"),
+    "overline": (11, 600, "text/tertiary"),
 }
 
 # Индикатор Status: тон → (фон, точка)
@@ -146,7 +151,7 @@ STATUS_TONES: dict[str, tuple[str, str]] = {
     "neutral": ("bg/muted", "border/strong"),
     "positive": ("bg/positive-subtle", "bg/positive"),
     "warning": ("bg/warning-subtle", "bg/warning"),
-    "brand": ("bg/brand-subtle", "bg/brand"),
+    "brand": ("bg/brand-muted", "bg/brand"),
 }
 
 STYLESHEET = """
@@ -247,8 +252,47 @@ QPushButton[segment="true"] {
     background: transparent; border: none; border-radius: 6px;
     padding: 4px 12px; color: {text/secondary}; font-weight: 500;
 }
+QPushButton[segment="true"][compact="true"] { padding: 4px 6px; }
 QPushButton[segment="true"]:checked { background: {bg/app}; color: {text/primary}; }
 QPushButton[segment="true"]:focus { outline: none; }
+
+/* Option card */
+QFrame#OptionCard {
+    background: {bg/app}; border: 1px solid {border/default}; border-radius: 12px;
+}
+QFrame#OptionCard[checked="true"] {
+    background: {bg/brand-subtle}; border: 1px solid {border/brand};
+}
+/* размер индикатора с рамкой — 16 px; радиус не больше половины, иначе Qt его не рисует */
+QRadioButton::indicator {
+    width: 14px; height: 14px; border-radius: 8px;
+    border: 1px solid {border/strong}; background: {bg/app};
+}
+QRadioButton::indicator:checked {
+    width: 6px; height: 6px; border: 5px solid {bg/brand}; background: {bg/app};
+}
+
+/* Toast */
+QFrame#Toast {
+    background: {bg/app}; border: 1px solid {border/default}; border-radius: 12px;
+}
+
+/* Трей */
+QFrame#TrayPanel {
+    background: {bg/app}; border: 1px solid {border/default}; border-radius: 12px;
+}
+QFrame[taskRow="true"] { background: transparent; border-radius: 8px; }
+QFrame[taskRow="true"][hovered="true"] { background: {bg/subtle}; }
+QFrame[taskRow="true"][selected="true"] { background: {bg/brand-subtle}; }
+QLabel[kbd="true"] {
+    border: 1px solid {border/strong}; border-radius: 4px; padding: 1px 5px;
+    font-size: 11px; color: {text/secondary};
+}
+
+/* Шкала и плитки «Сегодня» */
+QFrame#Kpi {
+    background: {bg/app}; border: 1px solid {border/default}; border-radius: 12px;
+}
 
 /* Card, Note, таблица */
 QFrame#Card {

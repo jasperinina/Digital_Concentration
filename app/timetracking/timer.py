@@ -167,6 +167,13 @@ class TimerService:
 
     # --- незавершенная сессия (ФТ-6) ---
 
+    def mark_unfinished(self) -> TimerStatus:
+        """Компьютер выходил из сна, пока шел учет: запись остается открытой, а конец
+        сессии уточняет пользователь — так же, как после перезапуска (П2 · 08)."""
+        self._require(TimerState.RUNNING, "Таймер не запущен")
+        self._state = TimerState.UNFINISHED
+        return self.status()
+
     def resolve_unfinished(self, ended_at: datetime) -> TimerStatus:
         """Закрывает запись, оставшуюся открытой после перезапуска или сна.
         По умолчанию интерфейс предлагает ended_at = last_seen_at."""
