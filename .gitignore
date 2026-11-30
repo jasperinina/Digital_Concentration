@@ -26,5 +26,9 @@ docs/
 .idea/
 .claude/
 CLAUDE.md
+AGENTS.md
+.agents/
+.codex/
+.Codex/
 Thumbs.db
 desktop.ini
