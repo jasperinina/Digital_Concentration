@@ -139,3 +139,16 @@ def test_empty_profile_reports_problem_before_confirmation(section):
     assert section.dialogs == []
     assert "хотя бы один сайт" in section.session_error.text()
     assert section.service.active() is None
+
+
+def test_process_warning_does_not_pause_countdown_and_disappears_after_retry(section):
+    start(section)
+    section.blocker.warnings = ("Не удалось закрыть программу",)
+    section.session_controller.refresh()
+    assert section.session_error.text() == "Не удалось закрыть программу"
+    assert section.session_controller.timer.isActive()
+    assert section.service.active() is not None
+    section.blocker.warnings = ()
+    section.session_controller.refresh()
+    assert section.session_error.isHidden()
+    section.session_controller.timer.stop()

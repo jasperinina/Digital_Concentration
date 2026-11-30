@@ -72,8 +72,9 @@ class FocusSection(QStackedWidget):
         info = controller.active if controller else None
         error = controller.error if controller else ""
         self.active_view.refresh(info, controller.remaining if controller else 0, error)
-        self.session_error.setText(error)
-        self.session_error.setVisible(bool(error))
+        message = error or (controller.warning if controller else "")
+        self.session_error.setText(message)
+        self.session_error.setVisible(bool(message))
         self.list_page.set_launch_available(bool(controller and info is None))
 
     def start_profile(self, profile_id: int) -> None:

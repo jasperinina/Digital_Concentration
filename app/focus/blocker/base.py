@@ -13,6 +13,9 @@ class Limits:
 class Blocker(Protocol):
     simulated: bool
 
+    @property
+    def warnings(self) -> tuple[str, ...]: ...
+
     def apply(self, limits: Limits) -> None:
         """Заменить свои ограничения переданными; при ошибке поднять BlockerError."""
         ...
@@ -25,11 +28,16 @@ class Blocker(Protocol):
         """
         ...
 
+    def poll(self) -> None:
+        """Повторить контроль программ; отдельные отказы доступны в warnings."""
+        ...
+
 
 class MemoryBlocker:
     """Явно выбираемый симулятор: хранит правила в памяти, не влияет на систему."""
 
     simulated = True
+    warnings: tuple[str, ...] = ()
 
     def __init__(self) -> None:
         self.limits: Limits | None = None
@@ -39,3 +47,6 @@ class MemoryBlocker:
 
     def clear(self) -> None:
         self.limits = None
+
+    def poll(self) -> None:
+        pass

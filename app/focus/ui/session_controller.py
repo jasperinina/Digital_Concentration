@@ -14,6 +14,7 @@ class SessionController(QObject):
         super().__init__(parent)
         self.service = service
         self.error = ""
+        self.warning = ""
         self.active: SessionInfo | None = None
         self._stop_requested = False
         self.timer = QTimer(self)
@@ -40,6 +41,7 @@ class SessionController(QObject):
             return False
         self.error = ""
         self._stop_requested = False
+        self.warning = "\n".join(self.service.blocking_warnings)
         self.timer.start()
         self.changed.emit()
         return True
@@ -54,6 +56,7 @@ class SessionController(QObject):
             return False
         self.error = ""
         self._stop_requested = False
+        self.warning = "\n".join(self.service.blocking_warnings)
         if self.active is None:
             self.timer.stop()
         self.changed.emit()
@@ -74,6 +77,7 @@ class SessionController(QObject):
             self._failed(exc)
             return
         self.error = ""
+        self.warning = "\n".join(self.service.blocking_warnings)
         if self.active is None:
             self.timer.stop()
         else:

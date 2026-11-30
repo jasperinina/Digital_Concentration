@@ -104,6 +104,10 @@ class SessionService:
     def simulated(self) -> bool:
         return self._blocker.simulated
 
+    @property
+    def blocking_warnings(self) -> tuple[str, ...]:
+        return self._blocker.warnings
+
     def now(self) -> datetime:
         value = self._now()
         if value.tzinfo is None:
@@ -280,6 +284,7 @@ class SessionService:
                 return None
             _soft(row)
             if self.now() < row.planned_end_at:
+                self._blocker.poll()
                 return None
             return self._finish(row, EndReason.COMPLETED)
 

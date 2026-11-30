@@ -46,6 +46,15 @@ class StartSessionDialog(ModalDialog):
                 icon="alert-triangle",
             )
         )
+        if not simulated and plan.limits.sites:
+            limits_note = text(
+                "Для сайтов ограничиваются указанный домен и адреса с www и m. "
+                "Остальные поддомены добавьте отдельно. Уже открытые страницы может "
+                "потребоваться обновить после начала сессии.",
+                "body-secondary",
+            )
+            limits_note.setWordWrap(True)
+            self.body.addWidget(limits_note)
         label = text(
             "Можно завершить досрочно с подтверждением. "
             "Рабочий таймер и время концентрации учитываются отдельно.",
@@ -146,7 +155,7 @@ class ActiveSessionView(QStackedWidget):
         )
         if simulated:
             root.addWidget(Note(SIMULATION_TEXT, "warning", icon="alert-triangle"))
-        self.retry_button = Button("Повторить снятие ограничений")
+        self.retry_button = Button("Повторить")
         self.retry_button.clicked.connect(self.retry_requested.emit)
         root.addWidget(self.retry_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.retry_button.hide()
