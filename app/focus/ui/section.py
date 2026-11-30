@@ -1,22 +1,34 @@
 """Раздел «Фокус»: список профилей, отдельный редактор и места для следующих шагов."""
 
-from PySide6.QtWidgets import QStackedWidget, QTabWidget
+from PySide6.QtWidgets import QDialog, QStackedWidget, QTabWidget
 
 from app.core.ui.controls import Button
 from app.core.ui.dialog import MessageDialog
 from app.core.ui.theme import theme
-from app.core.ui.widgets import EmptyState, Page
+from app.core.ui.widgets import EmptyState, Page, text
 from app.focus.domain.errors import FocusError
 from app.focus.domain.models import ListMode, Mode, RuleKind, UnlockPolicy
 from app.focus.domain.profiles import ProfileService
+from app.focus.domain.sessions import SessionInfo, SessionService
 from app.focus.ui.editor import ProfileEditor
 from app.focus.ui.profiles import ProfilesList
+from app.focus.ui.session_controller import SessionController
+from app.focus.ui.sessions import (
+    ActiveSessionView,
+    SessionResultDialog,
+    StartSessionDialog,
+    StopSessionDialog,
+)
 
 
 class FocusSection(QStackedWidget):
-    def __init__(self, profiles: ProfileService, parent=None) -> None:
+    def __init__(
+        self, profiles: ProfileService, parent=None, *, sessions: SessionService | None = None
+    ) -> None:
         super().__init__(parent)
         self._profiles = profiles
+        self.open_dialog = lambda dialog: dialog.exec()
+        self.session_controller = SessionController(sessions, self) if sessions else None
         self.overview = Page("Фокус")
         self.new_button = Button("Новый профиль", "primary", "plus")
         self.new_button.clicked.connect(self.create_profile)
@@ -28,22 +40,75 @@ class FocusSection(QStackedWidget):
         self._refresh_tabs()
         self.list_page = ProfilesList(profiles)
         self.list_page.edit_requested.connect(self.edit_profile)
+        self.list_page.start_requested.connect(self.start_profile)
         self.tabs.addTab(self.list_page, "Профили")
-        self.tabs.addTab(
-            EmptyState("Нет активной сессии", "Сессия концентрации сейчас не запущена"),
-            "Активная сессия",
-        )
+        self.active_view = ActiveSessionView(sessions.simulated if sessions else False)
+        self.active_view.stop_requested.connect(self.stop_session)
+        if self.session_controller:
+            self.active_view.retry_requested.connect(self.session_controller.retry)
+        self.tabs.addTab(self.active_view, "Активная сессия")
         self.tabs.addTab(
             EmptyState("Пока нет сессий", "После завершения сессий здесь появится история"),
             "История",
         )
         self.tabs.currentChanged.connect(lambda index: self.new_button.setVisible(index == 0))
+        self.session_error = text("", "error")
+        self.session_error.setWordWrap(True)
+        self.session_error.hide()
+        self.overview.body.addWidget(self.session_error)
         self.overview.body.addWidget(self.tabs)
         self.addWidget(self.overview)
         self.editor = ProfileEditor(profiles)
         self.editor.saved.connect(self._saved)
         self.editor.cancelled.connect(self.show_list)
         self.addWidget(self.editor)
+        if self.session_controller:
+            self.session_controller.changed.connect(self._sync_session)
+            self.session_controller.finished.connect(self._session_finished)
+        self._sync_session()
+
+    def _sync_session(self) -> None:
+        controller = self.session_controller
+        info = controller.active if controller else None
+        error = controller.error if controller else ""
+        self.active_view.refresh(info, controller.remaining if controller else 0, error)
+        self.session_error.setText(error)
+        self.session_error.setVisible(bool(error))
+        self.list_page.set_launch_available(bool(controller and info is None))
+
+    def start_profile(self, profile_id: int) -> None:
+        controller = self.session_controller
+        if controller is None:
+            return
+        try:
+            plan = controller.service.preview(profile_id)
+        except FocusError as exc:
+            self.session_error.setText(str(exc))
+            self.session_error.show()
+            return
+        dialog = StartSessionDialog(
+            self.window(), plan, controller.service.now(), controller.service.simulated
+        )
+        if self.open_dialog(dialog) == QDialog.DialogCode.Accepted and controller.start(plan):
+            self.setCurrentWidget(self.overview)
+            self.tabs.setCurrentIndex(1)
+
+    def stop_session(self, session_id: int) -> None:
+        controller = self.session_controller
+        if controller is None or controller.active is None or controller.active.id != session_id:
+            return
+        dialog = StopSessionDialog(self.window(), controller.active)
+        if self.open_dialog(dialog) == QDialog.DialogCode.Accepted:
+            controller.stop(session_id)
+
+    def _session_finished(self, info: SessionInfo) -> None:
+        self.open_dialog(
+            SessionResultDialog(
+                self.window(),
+                info,
+                self.session_controller.service.simulated,
+            )
+        )
 
     def _refresh_tabs(self) -> None:
         colors = theme()
@@ -86,5 +151,6 @@ class FocusSection(QStackedWidget):
     def show_list(self) -> None:
         # Продуктовое предположение: «Отмена» отбрасывает несохранённый черновик.
         self.list_page.refresh()
+        self._sync_session()
         self.tabs.setCurrentIndex(0)
         self.setCurrentWidget(self.overview)

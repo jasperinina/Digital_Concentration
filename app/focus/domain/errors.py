@@ -9,6 +9,14 @@ class NotFoundError(FocusError):
     """Запрошенный объект не найден."""
 
 
+class SessionStateError(FocusError):
+    """Действие недоступно в текущем состоянии сессии."""
+
+
+class BlockerError(FocusError):
+    """Не удалось применить или снять ограничения."""
+
+
 class ValidationError(FocusError):
     """field указывает поле формы, которое нужно исправить."""
 

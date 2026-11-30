@@ -24,10 +24,13 @@ class ProfileRow(TableRow):
 
 class ProfilesList(QWidget):
     edit_requested = Signal(int)
+    start_requested = Signal(int)
 
     def __init__(self, profiles: ProfileService, parent=None) -> None:
         super().__init__(parent)
         self._profiles = profiles
+        self._launch_enabled = False
+        self._start_buttons: list[IconButton] = []
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(16)
@@ -37,6 +40,7 @@ class ProfilesList(QWidget):
                 Column("Режим", 110),
                 Column("Что ограничено"),
                 Column("Досрочное завершение"),
+                Column("", 28),
                 Column("", 28),
             ],
             "Пока нет профилей",
@@ -65,7 +69,13 @@ class ProfilesList(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
+        self._start_buttons = []
         self.table.set_rows([self._row(profile) for profile in self._profiles.list()])
+
+    def set_launch_available(self, available: bool) -> None:
+        self._launch_enabled = available
+        for button in self._start_buttons:
+            button.setEnabled(available and button.property("softProfile"))
 
     def _row(self, profile: FocusProfile) -> QWidget:
         name_cell = QWidget()
@@ -86,6 +96,11 @@ class ProfilesList(QWidget):
         ending.setWordWrap(True)
         edit = IconButton("pencil", f"Изменить профиль «{profile.name}»")
         edit.clicked.connect(lambda: self.edit_requested.emit(profile.id))
+        start = IconButton("play", f"Запустить профиль «{profile.name}»")
+        start.setProperty("softProfile", soft)
+        start.setEnabled(self._launch_enabled and soft)
+        start.clicked.connect(lambda: self.start_requested.emit(profile.id))
+        self._start_buttons.append(start)
         row = ProfileRow(
             self.table.columns,
             [
@@ -93,6 +108,7 @@ class ProfilesList(QWidget):
                 StatusPill("Мягкий" if soft else "Строгий", "brand" if soft else "warning"),
                 limits,
                 ending,
+                start,
                 edit,
             ],
         )
