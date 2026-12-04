@@ -38,7 +38,7 @@ class FakeProcess:
         self.terminated = True
 
 
-def make_blocker(processes=(), is_file=lambda _: True):
+def make_blocker(processes=(), is_file=lambda _: True, **kwargs):
     return ProcessBlocker(
         processes=lambda: iter(processes),
         username=r"PC\Anna",
@@ -46,6 +46,7 @@ def make_blocker(processes=(), is_file=lambda _: True):
         own_executables=(r"C:\TimeTracker\TimeTracker.exe",),
         windows_dir=r"C:\Windows",
         is_file=is_file,
+        **kwargs,
     )
 
 
@@ -134,5 +135,39 @@ def test_new_processes_are_checked_until_clear():
     assert blocker.poll().terminated == (process.pid,)
     process.terminated = False
     blocker.clear()
+    blocker.poll()
+    assert not process.terminated
+
+
+def test_missing_drive_is_resolved_using_windows_api():
+    process = FakeProcess(path=r"\Apps\Chat.exe")
+    calls = []
+
+    def image_path(pid):
+        calls.append(pid)
+        return r"C:\Apps\Chat.exe"
+
+    blocker = make_blocker([process], image_path_reader=image_path)
+    blocker.apply((r"C:\Apps\Chat.exe",))
+    assert blocker.poll().terminated == (process.pid,)
+    assert calls == [process.pid]
+
+
+def test_missing_drive_does_not_guess_current_drive_or_match_other_disk():
+    process = FakeProcess(path=r"\Apps\Chat.exe")
+    blocker = make_blocker([process], image_path_reader=lambda _: r"D:\Apps\Chat.exe")
+    blocker.apply((r"C:\Apps\Chat.exe",))
+    blocker.poll()
+    assert not process.terminated
+
+
+def test_unreadable_windows_path_is_not_terminated():
+    process = FakeProcess(path=r"\Apps\Chat.exe")
+
+    def denied(_):
+        raise PermissionError("not readable")
+
+    blocker = make_blocker([process], image_path_reader=denied)
+    blocker.apply((r"C:\Apps\Chat.exe",))
     blocker.poll()
     assert not process.terminated

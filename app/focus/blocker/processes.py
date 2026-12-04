@@ -10,6 +10,7 @@ from pathlib import Path, PureWindowsPath
 
 import psutil
 
+from app.focus.blocker.windows_image import query_image_path
 from app.focus.domain.errors import BlockerError
 from app.focus.domain.rules import normalize_app_path
 
@@ -55,6 +56,7 @@ class ProcessBlocker:
         own_executables: Sequence[str] | None = None,
         windows_dir: str | None = None,
         is_file: Callable[[str], bool] | None = None,
+        image_path_reader: Callable[[int], str] = query_image_path,
     ) -> None:
         self._processes = processes
         self._username = (
@@ -68,6 +70,7 @@ class ProcessBlocker:
             windows_dir or os.environ.get("SystemRoot", r"C:\Windows")
         )
         self._is_file = is_file or (lambda path: Path(path).is_file())
+        self._image_path_reader = image_path_reader
         self.paths: frozenset[str] = frozenset()
         self.last_scan = ScanResult()
 
@@ -116,7 +119,13 @@ class ProcessBlocker:
                     with process.oneshot():
                         if process.username().casefold() != self._username:
                             continue
-                        path = ntpath.normcase(ntpath.normpath(process.exe()))
+                        raw_path = process.exe()
+                        if not PureWindowsPath(raw_path).is_absolute():
+                            # Не угадывать диск по текущей папке: запросить точное имя у Windows.
+                            raw_path = self._image_path_reader(process.pid)
+                        if not PureWindowsPath(raw_path).is_absolute():
+                            continue
+                        path = ntpath.normcase(ntpath.normpath(raw_path))
                         if path not in self.paths or self._protected_path(path):
                             continue
                         if process.name().casefold() in PROTECTED_NAMES:
@@ -129,7 +138,7 @@ class ProcessBlocker:
                         issues.append(
                             ProcessIssue(process.pid, path, f"Не удалось закрыть программу: {path}")
                         )
-                except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+                except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied, OSError):
                     # Чужой/исчезнувший/недоступный для чтения процесс не завершаем.
                     continue
         except (OSError, psutil.Error) as exc:
