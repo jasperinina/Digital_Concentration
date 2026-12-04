@@ -1,5 +1,6 @@
 """Раздел «Фокус»: профили, мягкая сессия и простая история."""
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QStackedWidget, QTabWidget
 
 from app.core.ui.controls import Button
@@ -24,12 +25,21 @@ from app.focus.ui.sessions import (
 
 class FocusSection(QStackedWidget):
     def __init__(
-        self, profiles: ProfileService, parent=None, *, sessions: SessionService | None = None
+        self,
+        profiles: ProfileService,
+        parent=None,
+        *,
+        sessions: SessionService | None = None,
+        recovery_error: str = "",
+        recovered: SessionInfo | None = None,
     ) -> None:
         super().__init__(parent)
         self._profiles = profiles
         self.open_dialog = lambda dialog: dialog.exec()
-        self.session_controller = SessionController(sessions, self) if sessions else None
+        self._unavailable_error = recovery_error if sessions is None else ""
+        self.session_controller = (
+            SessionController(sessions, self, recovery_error=recovery_error) if sessions else None
+        )
         self.overview = Page("Фокус")
         self.new_button = Button("Новый профиль", "primary", "plus")
         self.new_button.clicked.connect(self.create_profile)
@@ -55,6 +65,15 @@ class FocusSection(QStackedWidget):
         self.session_error.setWordWrap(True)
         self.session_error.hide()
         self.overview.body.addWidget(self.session_error)
+        self.recovery_retry = Button("Повторить снятие ограничений")
+        if self.session_controller:
+            self.recovery_retry.clicked.connect(self.session_controller.retry)
+        self.recovery_retry.hide()
+        self.overview.body.addWidget(self.recovery_retry, 0, Qt.AlignmentFlag.AlignLeft)
+        self.recovery_notice = text("", "body-secondary")
+        self.recovery_notice.setWordWrap(True)
+        self.recovery_notice.hide()
+        self.overview.body.addWidget(self.recovery_notice)
         self.overview.body.addWidget(self.tabs)
         self.addWidget(self.overview)
         self.editor = ProfileEditor(profiles)
@@ -64,21 +83,26 @@ class FocusSection(QStackedWidget):
         if self.session_controller:
             self.session_controller.changed.connect(self._sync_session)
             self.session_controller.finished.connect(self._session_finished)
+            self.session_controller.recovered.connect(self._recovered)
+        if recovered is not None:
+            self._recovered(recovered)
         self._sync_session()
 
     def _sync_session(self) -> None:
         controller = self.session_controller
         info = controller.active if controller else None
-        error = controller.error if controller else ""
+        error = controller.error if controller else self._unavailable_error
         self.active_view.refresh(info, controller.remaining if controller else 0, error)
         message = error or (controller.warning if controller else "")
         self.session_error.setText(message)
         self.session_error.setVisible(bool(message))
-        self.list_page.set_launch_available(bool(controller and info is None))
+        pending = bool(controller and controller.recovery_pending)
+        self.recovery_retry.setVisible(pending)
+        self.list_page.set_launch_available(bool(controller and info is None and not pending))
 
     def start_profile(self, profile_id: int) -> None:
         controller = self.session_controller
-        if controller is None:
+        if controller is None or controller.recovery_pending:
             return
         try:
             plan = controller.service.preview(profile_id)
@@ -90,6 +114,7 @@ class FocusSection(QStackedWidget):
             self.window(), plan, controller.service.now(), controller.service.simulated
         )
         if self.open_dialog(dialog) == QDialog.DialogCode.Accepted and controller.start(plan):
+            self.recovery_notice.hide()
             self.setCurrentWidget(self.overview)
             self.tabs.setCurrentIndex(1)
 
@@ -110,6 +135,30 @@ class FocusSection(QStackedWidget):
                 self.session_controller.service.simulated,
             )
         )
+
+    def _recovered(self, info: SessionInfo | None) -> None:
+        self.history_view.refresh()
+        if info is not None:
+            message = (
+                f"Предыдущая сессия «{info.profile_name}» завершена после перезапуска. "
+                "Ограничения сняты, запись сохранена в истории."
+            )
+        else:
+            message = "Проверка завершена. Оставшиеся ограничения сняты."
+        self.recovery_notice.setText(message)
+        self.recovery_notice.show()
+
+    def prepare_close(self) -> bool:
+        """Мягкая сессия требует подтверждённого снятия ограничений перед выходом."""
+        controller = self.session_controller
+        if controller and controller.active:
+            self.stop_session(controller.active.id)
+            if controller.active is not None:
+                return False
+        if controller:
+            controller.timer.stop()
+        # При ошибке startup-recover можно выйти, чтобы перезапустить с повышенными правами.
+        return True
 
     def _tab_changed(self, index: int) -> None:
         self.new_button.setVisible(index == 0)

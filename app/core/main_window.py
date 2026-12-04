@@ -6,18 +6,16 @@ app.timetracking, раздел «Фокус» — подсистема app.focus
 Активная сессия / История»).
 """
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
-    QLabel,
     QMainWindow,
     QMenu,
     QStackedWidget,
     QStyle,
     QSystemTrayIcon,
-    QTabWidget,
     QWidget,
 )
 from sqlalchemy.orm import sessionmaker
@@ -27,6 +25,9 @@ from app.core.integration import FocusInfoFromDb
 from app.core.ui.sidebar import NavSection, Sidebar
 from app.core.ui.toast import Toast
 from app.core.ui.widgets import EmptyState, Page
+from app.focus.domain.profiles import ProfileService
+from app.focus.startup import FocusStartup
+from app.focus.ui.section import FocusSection
 from app.timetracking.clock import Clock
 from app.timetracking.module import TimeTracking
 from app.timetracking.timer import TimerState
@@ -55,13 +56,6 @@ SECTIONS = [
 DEFAULT_SECTION = "today"
 
 
-def placeholder(text: str) -> QWidget:
-    label = QLabel(text)
-    label.setAlignment(Qt.AlignCenter)
-    label.setStyleSheet("color: palette(placeholder-text)")
-    return label
-
-
 def section_stub(title: str) -> Page:
     """Раздел, который еще не реализован."""
     page = Page(title)
@@ -70,9 +64,16 @@ def section_stub(title: str) -> Page:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, session_factory: sessionmaker, clock: Clock | None = None) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker,
+        clock: Clock | None = None,
+        *,
+        focus: FocusStartup | None = None,
+    ) -> None:
         super().__init__()
         self.session_factory = session_factory
+        self.focus_startup = focus or FocusStartup()
         self.setWindowTitle(APP_TITLE)
         self.setMinimumSize(1024, 680)
         self.resize(1280, 800)
@@ -202,17 +203,19 @@ class MainWindow(QMainWindow):
             )
             return self.history
         if section.key == "focus":
-            page = Page(section.title)
-            page.body.addWidget(self._build_focus_tab())
-            return page
+            return self._build_focus_tab()
         return section_stub(section.title)
 
     def _build_focus_tab(self) -> QWidget:
-        self.focus_tabs = QTabWidget()
-        self.focus_tabs.addTab(placeholder("Профили концентрации"), "Профили")
-        self.focus_tabs.addTab(placeholder("Нет активной сессии"), "Активная сессия")
-        self.focus_tabs.addTab(placeholder("История сессий"), "История")
-        return self.focus_tabs
+        startup = self.focus_startup
+        self.focus_section = FocusSection(
+            ProfileService(self.session_factory),
+            sessions=startup.sessions,
+            recovery_error=startup.error,
+            recovered=startup.recovered,
+        )
+        self.focus_tabs = self.focus_section.tabs
+        return self.focus_section
 
     def _build_tray(self) -> QSystemTrayIcon:
         icon = self.style().standardIcon(QStyle.SP_ComputerIcon)
@@ -228,7 +231,7 @@ class MainWindow(QMainWindow):
         open_action = QAction("Открыть", self)
         open_action.triggered.connect(self.show_and_raise)
         quit_action = QAction("Выход", self)
-        quit_action.triggered.connect(QApplication.quit)
+        quit_action.triggered.connect(self.request_quit)
         menu.addAction(open_action)
         menu.addSeparator()
         menu.addAction(quit_action)
@@ -252,5 +255,12 @@ class MainWindow(QMainWindow):
         self.tray.showMessage(title, message, QSystemTrayIcon.Information, 5000)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if not self.focus_section.prepare_close():
+            event.ignore()
+            return
         self.tray.hide()
         super().closeEvent(event)
+
+    def request_quit(self) -> None:
+        if self.close():
+            QApplication.quit()
