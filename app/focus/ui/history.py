@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.ui.table import Column, Table
 from app.core.ui.widgets import text
-from app.focus.domain.models import EndReason
+from app.focus.domain.models import EndReason, ListMode
 from app.focus.domain.sessions import SessionInfo, SessionService
 
 REASONS = {
@@ -93,5 +93,7 @@ class SessionHistory(QWidget):
             tooltip += f"\nОкончание: {info.ended_at.astimezone():%d.%m.%Y %H:%M:%S}"
         if info.end_reason is EndReason.RECOVERED:
             tooltip += "\nДлительность включает время до снятия ограничений при перезапуске."
+        if info.limits.app_mode is ListMode.WHITE:
+            tooltip += f"\nБелый список программ: {len(info.limits.apps)}"
         row.setToolTip(tooltip)
         return row

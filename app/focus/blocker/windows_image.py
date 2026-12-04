@@ -22,6 +22,8 @@ def _kernel32():
     kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
+    kernel.ProcessIdToSessionId.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    kernel.ProcessIdToSessionId.restype = wintypes.BOOL
     return kernel
 
 
@@ -39,3 +41,15 @@ def query_image_path(pid: int) -> str:
         return buffer.value
     finally:
         kernel.CloseHandle(handle)
+
+
+def query_session_id(pid: int) -> int | None:
+    """Неизвестная/недоступная сессия не даёт права закрывать процесс по белому списку."""
+    try:
+        kernel = _kernel32()
+        session_id = wintypes.DWORD()
+        if kernel.ProcessIdToSessionId(pid, ctypes.byref(session_id)):
+            return session_id.value
+    except OSError:
+        pass
+    return None

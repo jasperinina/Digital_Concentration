@@ -189,7 +189,6 @@ class FocusSection(QStackedWidget):
             if (
                 profile.mode is not Mode.SOFT
                 or profile.site_mode is not ListMode.BLACK
-                or profile.app_mode is not ListMode.BLACK
                 or profile.unlock_policy is not UnlockPolicy.NONE
                 or any(rule.kind is not RuleKind.LIST for rule in profile.rules)
             ):

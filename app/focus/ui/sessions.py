@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QStackedWidget, QVBoxLay
 from app.core.ui.controls import Button, Card, Note, ProgressBar
 from app.core.ui.dialog import ModalDialog
 from app.core.ui.widgets import EmptyState, StatusPill, text
-from app.focus.domain.models import EndReason
+from app.focus.domain.models import EndReason, ListMode
 from app.focus.domain.sessions import SessionInfo, SessionPlan
 
 SIMULATION_TEXT = "Проверка сценария: реальные ограничения не включены. Сайты и программы доступны."
@@ -33,7 +33,12 @@ class StartSessionDialog(ModalDialog):
         end = (now + timedelta(minutes=plan.duration_min)).astimezone().strftime("%H:%M")
         self.body.addWidget(text(f"{plan.duration_min} мин · окончание около {end}", "heading"))
         self.body.addWidget(text("Ограничения", "heading"))
-        for title, values in (("Сайты", plan.limits.sites), ("Программы", plan.limits.apps)):
+        white = plan.limits.app_mode is ListMode.WHITE
+        apps_title = "Разрешённые программы (белый список)" if white else "Запрещённые программы"
+        for title, values in (
+            ("Запрещённые сайты", plan.limits.sites),
+            (apps_title, plan.limits.apps),
+        ):
             label = text(f"{title}:\n" + ("\n".join(values) or "Не выбраны"), "body")
             label.setWordWrap(True)
             self.body.addWidget(label)
@@ -41,7 +46,15 @@ class StartSessionDialog(ModalDialog):
             Note(
                 SIMULATION_TEXT
                 if simulated
-                else "Выбранные программы будут закрываться. Сохраните открытые в них документы.",
+                else (
+                    "Пользовательские программы вне белого списка будут закрываться. "
+                    "Сохраните открытые документы. Системные процессы, службы и процессы "
+                    "запуска TimeTracker защищены."
+                    if white
+                    else (
+                        "Выбранные программы будут закрываться. Сохраните открытые в них документы."
+                    )
+                ),
                 "warning",
                 icon="alert-triangle",
             )
@@ -181,6 +194,11 @@ class ActiveSessionView(QStackedWidget):
         self.rules_label.setText(
             f"Сайты: {len(info.limits.sites)} · Программы: {len(info.limits.apps)}"
         )
+        if info.limits.app_mode is ListMode.WHITE:
+            self.rules_label.setText(
+                f"Запрещено сайтов: {len(info.limits.sites)} · "
+                f"Белый список программ: {len(info.limits.apps)}"
+            )
 
     def _stop(self) -> None:
         if self.info is not None:

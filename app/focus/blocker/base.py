@@ -3,11 +3,14 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.focus.domain.models import ListMode
+
 
 @dataclass(frozen=True)
 class Limits:
     sites: tuple[str, ...] = ()
     apps: tuple[str, ...] = ()
+    app_mode: ListMode = ListMode.BLACK
 
 
 class Blocker(Protocol):

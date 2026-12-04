@@ -63,6 +63,10 @@ class SessionInfo:
 
 def _info(row: FocusSession) -> SessionInfo:
     snapshot = row.profile_snapshot
+    try:
+        app_mode = ListMode(snapshot.get("app_mode", ListMode.BLACK.value))
+    except (ValueError, TypeError) as exc:
+        raise SessionStateError("В снимке сессии повреждён режим списка программ") from exc
     return SessionInfo(
         row.id,
         row.profile_name,
@@ -70,7 +74,7 @@ def _info(row: FocusSession) -> SessionInfo:
         row.planned_end_at,
         row.ended_at,
         row.end_reason,
-        Limits(tuple(snapshot.get("sites", ())), tuple(snapshot.get("apps", ()))),
+        Limits(tuple(snapshot.get("sites", ())), tuple(snapshot.get("apps", ())), app_mode),
         simulated=snapshot.get("simulated") is True,
     )
 
@@ -126,26 +130,33 @@ class SessionService:
             if (
                 profile.mode is not Mode.SOFT
                 or profile.site_mode is not ListMode.BLACK
-                or profile.app_mode is not ListMode.BLACK
                 or profile.unlock_policy is not UnlockPolicy.NONE
                 or any(rule.kind is not RuleKind.LIST for rule in profile.rules)
             ):
-                raise ValidationError("Для запуска выберите мягкий профиль с чёрными списками")
+                raise ValidationError(
+                    "Для запуска выберите мягкий профиль с чёрным списком сайтов без исключений"
+                )
             draft = _clean(
                 ProfileDraft(
                     profile.name,
                     profile.duration_min,
                     tuple(r.value for r in profile.rules if r.resource_type is ResourceType.SITE),
                     tuple(r.value for r in profile.rules if r.resource_type is ResourceType.APP),
+                    profile.app_mode,
                 )
             )
             # Продуктовое предположение: пустой профиль сохраняется, но запускать его нельзя.
+            if draft.app_mode is ListMode.WHITE and not draft.apps:
+                raise ValidationError("Добавьте хотя бы одну разрешённую программу", field="apps")
             if not draft.sites and not draft.apps:
                 raise ValidationError(
                     "Добавьте в профиль хотя бы один сайт или программу", field="rules"
                 )
             return SessionPlan(
-                profile.id, draft.name, draft.duration_min, Limits(draft.sites, draft.apps)
+                profile.id,
+                draft.name,
+                draft.duration_min,
+                Limits(draft.sites, draft.apps, draft.app_mode),
             )
 
     def start(self, plan: SessionPlan) -> SessionInfo:
@@ -155,14 +166,20 @@ class SessionService:
                 plan.duration_min,
                 plan.limits.sites,
                 plan.limits.apps,
+                plan.limits.app_mode,
             )
         )
+        if draft.app_mode is ListMode.WHITE and not draft.apps:
+            raise ValidationError("Добавьте хотя бы одну разрешённую программу", field="apps")
         if not draft.sites and not draft.apps:
             raise ValidationError(
                 "Добавьте в профиль хотя бы один сайт или программу", field="rules"
             )
         plan = SessionPlan(
-            plan.profile_id, draft.name, draft.duration_min, Limits(draft.sites, draft.apps)
+            plan.profile_id,
+            draft.name,
+            draft.duration_min,
+            Limits(draft.sites, draft.apps, draft.app_mode),
         )
         applied = False
         try:
@@ -178,12 +195,12 @@ class SessionService:
                     profile_id=plan.profile_id,
                     profile_name=plan.profile_name,
                     profile_snapshot={
-                        "version": 1,
+                        "version": 2,
                         "name": plan.profile_name,
                         "duration_min": plan.duration_min,
                         "mode": Mode.SOFT.value,
                         "site_mode": ListMode.BLACK.value,
-                        "app_mode": ListMode.BLACK.value,
+                        "app_mode": draft.app_mode.value,
                         "unlock_policy": UnlockPolicy.NONE.value,
                         "sites": list(plan.limits.sites),
                         "apps": list(plan.limits.apps),

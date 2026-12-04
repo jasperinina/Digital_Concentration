@@ -1,4 +1,4 @@
-"""П6 · 01: список профилей. Первая практика — мягкий режим и чёрные списки.
+"""П6 · 01: профили мягкого режима, чёрные сайты и чёрные/белые программы.
 
 Основа: актуальный макет «01 Фокус · профили», требования ФТ-1.1, 1.2.
 Отложенные настройки читаются из существующих данных, но не редактируются здесь.
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from app.core.ui.controls import Note
 from app.core.ui.table import Column, Table, TableRow
 from app.core.ui.widgets import IconButton, StatusPill, text
-from app.focus.domain.models import FocusProfile, Mode, ResourceType, RuleKind
+from app.focus.domain.models import FocusProfile, ListMode, Mode, ResourceType, RuleKind
 from app.focus.domain.profiles import ProfileService
 
 
@@ -89,8 +89,11 @@ class ProfilesList(QWidget):
         counts = []
         for kind, label in ((ResourceType.SITE, "Сайты"), (ResourceType.APP, "Программы")):
             count = sum(r.resource_type is kind and r.kind is RuleKind.LIST for r in profile.rules)
+            if kind is ResourceType.APP and profile.app_mode is ListMode.WHITE:
+                label = "Разрешено программ"
             counts.append(f"{label}: {count}")
         limits = text("\n".join(counts), "cell-secondary")
+        limits.setWordWrap(True)
         soft = profile.mode is Mode.SOFT
         ending = text("Можно завершить\nсамостоятельно" if soft else "По условиям профиля", "cell")
         ending.setWordWrap(True)

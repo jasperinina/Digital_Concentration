@@ -1,7 +1,7 @@
-"""П6 · 02: отдельная страница редактора мягкого профиля с чёрными списками.
+"""П6 · 02: редактор мягкого профиля, чёрные сайты и чёрные/белые программы.
 
 Основа: «02 Профиль · мягкий режим», ФТ-1.1, 1.5, 1.8.
-Белые списки, исключения, привязки, строгий режим и задержка отмены отложены.
+Белые сайты, исключения, привязки, строгий режим и задержка отмены отложены.
 """
 
 from pathlib import PureWindowsPath
@@ -17,10 +17,10 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.ui.controls import Button, Card, Note
-from app.core.ui.forms import TextField
+from app.core.ui.forms import SegmentedControl, TextField
 from app.core.ui.widgets import IconButton, Page, StatusPill, text
 from app.focus.domain.errors import FocusError, ValidationError
-from app.focus.domain.models import FocusProfile, ResourceType
+from app.focus.domain.models import FocusProfile, ListMode, ResourceType
 from app.focus.domain.profiles import ProfileDraft, ProfileService
 from app.focus.domain.rules import normalize_app_path, normalize_domain
 
@@ -80,8 +80,17 @@ class ProfileEditor(Page):
 
         apps_header = QHBoxLayout()
         apps_header.addWidget(text("Программы", "heading"), 1)
-        apps_header.addWidget(StatusPill("Чёрный список"))
         rules.body.addLayout(apps_header)
+        self.app_mode = SegmentedControl(
+            [(ListMode.BLACK.value, "Чёрный список"), (ListMode.WHITE.value, "Белый список")],
+            compact=True,
+        )
+        self.app_mode.setAccessibleName("Режим списка программ")
+        self.app_mode.changed.connect(self._refresh_app_mode)
+        rules.body.addWidget(self.app_mode)
+        self.apps_caption = text("", "body-secondary")
+        self.apps_caption.setWordWrap(True)
+        rules.body.addWidget(self.apps_caption)
         self.apps_rows = QVBoxLayout()
         self.apps_rows.setSpacing(4)
         rules.body.addLayout(self.apps_rows)
@@ -126,6 +135,8 @@ class ProfileEditor(Page):
         self.name.set_value(profile.name if profile else "")
         # Продуктовое предположение: начальная длительность нового профиля — 25 минут.
         self.duration.set_value(str(profile.duration_min) if profile else "25")
+        self.app_mode.set_value(profile.app_mode.value if profile else ListMode.BLACK.value)
+        self._refresh_app_mode()
         self.sites = (
             [r.value for r in profile.rules if r.resource_type is ResourceType.SITE]
             if profile
@@ -142,6 +153,16 @@ class ProfileEditor(Page):
         self.error.hide()
         self.apps_error.hide()
         self._refresh_rules()
+
+    def _refresh_app_mode(self, _value: str = "") -> None:
+        white = self.app_mode.value() == ListMode.WHITE.value
+        self.apps_caption.setText(
+            "Разрешены выбранные программы. Остальные пользовательские программы будут "
+            "закрываться. Системные процессы, службы и процессы запуска TimeTracker защищены. "
+            "Для запуска добавьте хотя бы одну разрешённую программу."
+            if white
+            else "Выбранные программы будут закрываться на время сессии."
+        )
 
     @staticmethod
     def _clear(layout: QVBoxLayout) -> None:
@@ -234,7 +255,13 @@ class ProfileEditor(Page):
             self.duration.set_error("Укажите целое число минут от 5 до 480")
             self.duration.line.setFocus()
             return
-        draft = ProfileDraft(self.name.value(), minutes, tuple(self.sites), tuple(self.apps))
+        draft = ProfileDraft(
+            self.name.value(),
+            minutes,
+            tuple(self.sites),
+            tuple(self.apps),
+            ListMode(self.app_mode.value()),
+        )
         try:
             if self.profile_id is None:
                 profile = self._profiles.create(draft)

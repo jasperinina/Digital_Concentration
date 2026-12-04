@@ -1,4 +1,4 @@
-"""Контроль чёрного списка exe только для процессов текущего пользователя."""
+"""Чёрный/белый список exe, с защитой Windows, приложения и служб."""
 
 import logging
 import ntpath
@@ -10,8 +10,9 @@ from pathlib import Path, PureWindowsPath
 
 import psutil
 
-from app.focus.blocker.windows_image import query_image_path
+from app.focus.blocker.windows_image import query_image_path, query_session_id
 from app.focus.domain.errors import BlockerError
+from app.focus.domain.models import ListMode
 from app.focus.domain.rules import normalize_app_path
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,8 @@ class ProcessBlocker:
         windows_dir: str | None = None,
         is_file: Callable[[str], bool] | None = None,
         image_path_reader: Callable[[int], str] = query_image_path,
+        session_id_reader: Callable[[int], int | None] = query_session_id,
+        protected_pids: Sequence[int] | None = None,
     ) -> None:
         self._processes = processes
         self._username = (
@@ -71,7 +74,13 @@ class ProcessBlocker:
         )
         self._is_file = is_file or (lambda path: Path(path).is_file())
         self._image_path_reader = image_path_reader
+        self._session_id_reader = session_id_reader
+        self._session_id: int | None = None
+        self._protect_ancestors = protected_pids is None and own_pid is None
+        self._base_protected_pids = frozenset({0, 4, self._own_pid, *(protected_pids or ())})
+        self._protected_pids = self._base_protected_pids
         self.paths: frozenset[str] = frozenset()
+        self.mode = ListMode.BLACK
         self.last_scan = ScanResult()
 
     def _protected_path(self, path: str) -> bool:
@@ -82,10 +91,21 @@ class ProcessBlocker:
             or value.is_relative_to(self._windows_dir)
         )
 
-    def validate(self, values: Sequence[str]) -> tuple[str, ...]:
+    def validate(
+        self, values: Sequence[str], *, mode: ListMode = ListMode.BLACK
+    ) -> tuple[str, ...]:
+        try:
+            mode = ListMode(mode)
+        except (ValueError, TypeError) as exc:
+            raise BlockerError("Неизвестный режим списка программ") from exc
+        if mode is ListMode.WHITE:
+            if not values:
+                raise BlockerError("Добавьте хотя бы одну разрешённую программу")
+            self._interactive_session()
+            self._white_protected_pids()
         paths = tuple(dict.fromkeys(normalize_app_path(value) for value in values))
         for path in paths:
-            if self._protected_path(path):
+            if mode is ListMode.BLACK and self._protected_path(path):
                 raise BlockerError(
                     "Системные программы и само приложение нельзя добавить в блокировку"
                 )
@@ -97,12 +117,42 @@ class ProcessBlocker:
                 raise BlockerError(f"Программа не найдена: {path}. Измените путь в профиле")
         return paths
 
-    def apply(self, paths: Sequence[str]) -> None:
-        self.paths = frozenset(self.validate(paths))
+    def _interactive_session(self) -> int:
+        try:
+            value = self._session_id_reader(self._own_pid)
+        except (OSError, psutil.Error) as exc:
+            raise BlockerError("Не удалось определить пользовательскую сессию Windows") from exc
+        if value is None or value <= 0:
+            raise BlockerError("Не удалось определить пользовательскую сессию Windows")
+        return value
+
+    def _white_protected_pids(self) -> frozenset[int]:
+        if not self._protect_ancestors:
+            return self._base_protected_pids
+        try:
+            return self._base_protected_pids.union(p.pid for p in psutil.Process().parents())
+        except psutil.Error as exc:
+            raise BlockerError("Не удалось определить процессы запуска приложения") from exc
+
+    def apply(self, paths: Sequence[str], *, mode: ListMode = ListMode.BLACK) -> None:
+        validated = frozenset(self.validate(paths, mode=mode))
+        session_id = self._interactive_session() if ListMode(mode) is ListMode.WHITE else None
+        protected = (
+            self._white_protected_pids()
+            if ListMode(mode) is ListMode.WHITE
+            else self._base_protected_pids
+        )
+        self.paths = validated
+        self.mode = ListMode(mode)
+        self._session_id = session_id
+        self._protected_pids = protected
         self.last_scan = ScanResult()
 
     def clear(self) -> None:
         self.paths = frozenset()
+        self.mode = ListMode.BLACK
+        self._session_id = None
+        self._protected_pids = self._base_protected_pids
         self.last_scan = ScanResult()
 
     def poll(self) -> ScanResult:
@@ -113,12 +163,23 @@ class ProcessBlocker:
         try:
             processes = self._processes()
             for process in processes:
-                if process.pid in {0, 4, self._own_pid}:
+                if process.pid in {0, 4, self._own_pid} or (
+                    self.mode is ListMode.WHITE and process.pid in self._protected_pids
+                ):
                     continue
                 try:
                     with process.oneshot():
                         if process.username().casefold() != self._username:
                             continue
+                        if self.mode is ListMode.WHITE:
+                            # Session 0 — службы; другие интерактивные сессии тоже не трогаем.
+                            process_session = self._session_id_reader(process.pid)
+                            if (
+                                process_session is None
+                                or process_session == 0
+                                or process_session != self._session_id
+                            ):
+                                continue
                         raw_path = process.exe()
                         if not PureWindowsPath(raw_path).is_absolute():
                             # Не угадывать диск по текущей папке: запросить точное имя у Windows.
@@ -126,7 +187,12 @@ class ProcessBlocker:
                         if not PureWindowsPath(raw_path).is_absolute():
                             continue
                         path = ntpath.normcase(ntpath.normpath(raw_path))
-                        if path not in self.paths or self._protected_path(path):
+                        blocked = (
+                            path in self.paths
+                            if self.mode is ListMode.BLACK
+                            else path not in self.paths
+                        )
+                        if not blocked or self._protected_path(path):
                             continue
                         if process.name().casefold() in PROTECTED_NAMES:
                             continue

@@ -28,14 +28,14 @@ class WindowsBlocker:
 
     def apply(self, limits: Limits) -> None:
         sites = tuple(normalize_domain(value) for value in limits.sites)
-        apps = self.processes.validate(limits.apps)
+        apps = self.processes.validate(limits.apps, mode=limits.app_mode)
         if sites and not self._admin_check():
             raise BlockerError(
                 "Для блокировки сайтов запустите TimeTracker от имени администратора"
             )
         self.processes.clear()
         self.hosts.apply(sites)
-        self.processes.apply(apps)
+        self.processes.apply(apps, mode=limits.app_mode)
         result = self.processes.poll()
         if result.issues:
             raise BlockerError(result.issues[0].message)

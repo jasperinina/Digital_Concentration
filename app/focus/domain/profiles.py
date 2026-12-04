@@ -32,9 +32,14 @@ class ProfileDraft:
     duration_min: int
     sites: tuple[str, ...] = ()
     apps: tuple[str, ...] = ()
+    app_mode: ListMode = ListMode.BLACK
 
 
 def _clean(draft: ProfileDraft) -> ProfileDraft:
+    try:
+        app_mode = ListMode(draft.app_mode)
+    except (ValueError, TypeError) as exc:
+        raise ValidationError("Выберите режим списка программ", field="app_mode") from exc
     name = draft.name.strip()
     if not name:
         raise ValidationError("Укажите название профиля", field="name")
@@ -54,6 +59,7 @@ def _clean(draft: ProfileDraft) -> ProfileDraft:
         draft.duration_min,
         unique(draft.sites, normalize_domain),
         unique(draft.apps, normalize_app_path),
+        app_mode,
     )
 
 
@@ -98,7 +104,7 @@ class ProfileService:
                     duration_min=draft.duration_min,
                     mode=Mode.SOFT,
                     site_mode=ListMode.BLACK,
-                    app_mode=ListMode.BLACK,
+                    app_mode=draft.app_mode,
                     unlock_policy=UnlockPolicy.NONE,
                     rules=_rules(draft),
                 )
@@ -117,7 +123,6 @@ class ProfileService:
                 if (
                     profile.mode is not Mode.SOFT
                     or profile.site_mode is not ListMode.BLACK
-                    or profile.app_mode is not ListMode.BLACK
                     or profile.unlock_policy is not UnlockPolicy.NONE
                     or any(rule.kind is not RuleKind.LIST for rule in profile.rules)
                 ):
@@ -129,6 +134,7 @@ class ProfileService:
                 _check_name(session, draft.name, profile_id)
                 profile.name = draft.name
                 profile.duration_min = draft.duration_min
+                profile.app_mode = draft.app_mode
                 profile.rules = _rules(draft)
                 session.flush()
                 return profile
