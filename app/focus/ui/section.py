@@ -1,16 +1,17 @@
-"""Раздел «Фокус»: список профилей, отдельный редактор и места для следующих шагов."""
+"""Раздел «Фокус»: профили, мягкая сессия и простая история."""
 
 from PySide6.QtWidgets import QDialog, QStackedWidget, QTabWidget
 
 from app.core.ui.controls import Button
 from app.core.ui.dialog import MessageDialog
 from app.core.ui.theme import theme
-from app.core.ui.widgets import EmptyState, Page, text
+from app.core.ui.widgets import Page, text
 from app.focus.domain.errors import FocusError
 from app.focus.domain.models import ListMode, Mode, RuleKind, UnlockPolicy
 from app.focus.domain.profiles import ProfileService
 from app.focus.domain.sessions import SessionInfo, SessionService
 from app.focus.ui.editor import ProfileEditor
+from app.focus.ui.history import SessionHistory
 from app.focus.ui.profiles import ProfilesList
 from app.focus.ui.session_controller import SessionController
 from app.focus.ui.sessions import (
@@ -47,11 +48,9 @@ class FocusSection(QStackedWidget):
         if self.session_controller:
             self.active_view.retry_requested.connect(self.session_controller.retry)
         self.tabs.addTab(self.active_view, "Активная сессия")
-        self.tabs.addTab(
-            EmptyState("Пока нет сессий", "После завершения сессий здесь появится история"),
-            "История",
-        )
-        self.tabs.currentChanged.connect(lambda index: self.new_button.setVisible(index == 0))
+        self.history_view = SessionHistory(sessions)
+        self.tabs.addTab(self.history_view, "История")
+        self.tabs.currentChanged.connect(self._tab_changed)
         self.session_error = text("", "error")
         self.session_error.setWordWrap(True)
         self.session_error.hide()
@@ -103,6 +102,7 @@ class FocusSection(QStackedWidget):
             controller.stop(session_id)
 
     def _session_finished(self, info: SessionInfo) -> None:
+        self.history_view.refresh()
         self.open_dialog(
             SessionResultDialog(
                 self.window(),
@@ -110,6 +110,11 @@ class FocusSection(QStackedWidget):
                 self.session_controller.service.simulated,
             )
         )
+
+    def _tab_changed(self, index: int) -> None:
+        self.new_button.setVisible(index == 0)
+        if self.tabs.widget(index) is self.history_view:
+            self.history_view.refresh()
 
     def _refresh_tabs(self) -> None:
         colors = theme()

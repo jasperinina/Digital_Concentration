@@ -48,6 +48,7 @@ class SessionInfo:
     ended_at: datetime | None
     end_reason: EndReason | None
     limits: Limits
+    simulated: bool = False
 
     @property
     def planned_seconds(self) -> int:
@@ -70,6 +71,7 @@ def _info(row: FocusSession) -> SessionInfo:
         row.ended_at,
         row.end_reason,
         Limits(tuple(snapshot.get("sites", ())), tuple(snapshot.get("apps", ()))),
+        simulated=snapshot.get("simulated") is True,
     )
 
 
@@ -239,6 +241,20 @@ class SessionService:
             if row is None:
                 raise NotFoundError("Сессия не найдена")
             return _info(row)
+
+    def history(self) -> list[SessionInfo]:
+        """Завершённые сессии от новых к старым, без обращения к блокировщику.
+
+        Продуктовое предположение: текущая сессия доступна только на вкладке
+        «Активная сессия». Название и правила истории берутся из снимка запуска.
+        """
+        with self._session_factory() as session:
+            rows = session.scalars(
+                select(FocusSession)
+                .where(FocusSession.status == SessionStatus.FINISHED)
+                .order_by(FocusSession.started_at.desc(), FocusSession.id.desc())
+            )
+            return [_info(row) for row in rows]
 
     def remaining_seconds(self, info: SessionInfo) -> int:
         if info.ended_at is not None:

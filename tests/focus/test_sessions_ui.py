@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from PySide6.QtWidgets import QDialog, QLabel
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.ui.theme import theme
 from app.focus.blocker.base import MemoryBlocker
@@ -9,6 +10,7 @@ from app.focus.domain.errors import BlockerError
 from app.focus.domain.models import EndReason
 from app.focus.domain.profiles import ProfileDraft, ProfileService
 from app.focus.domain.sessions import SessionService
+from app.focus.ui.history import duration_label
 from app.focus.ui.section import FocusSection
 from app.focus.ui.sessions import SessionResultDialog, StartSessionDialog, StopSessionDialog
 
@@ -126,11 +128,13 @@ def test_blocker_error_keeps_session_and_retry_completes_early_stop(section, mon
     assert section.session_error.text() == "Не удалось снять ограничения"
     assert not section.session_controller.timer.isActive()
     assert not any(isinstance(d, SessionResultDialog) for d in section.dialogs)
+    assert section.history_view.table.is_empty()
     assert section.active_view.retry_button.isVisible()
     monkeypatch.setattr(section.blocker, "clear", clear)
     section.active_view.retry_button.click()
     assert section.service.get(info.id).end_reason is EndReason.EARLY_SOFT
     assert section.service.active() is None
+    assert len(section.history_view.table.rows()) == 1
 
 
 def test_empty_profile_reports_problem_before_confirmation(section):
@@ -152,3 +156,85 @@ def test_process_warning_does_not_pause_countdown_and_disappears_after_retry(sec
     section.session_controller.refresh()
     assert section.session_error.isHidden()
     section.session_controller.timer.stop()
+
+
+def row_texts(row):
+    return [label.text() for label in row.findChildren(QLabel)]
+
+
+def test_history_empty_state_and_active_session_stays_separate(section):
+    section.tabs.setCurrentIndex(2)
+    assert section.history_view.table.is_empty()
+    assert not section.new_button.isVisible()
+    start(section)
+    section.tabs.setCurrentIndex(2)
+    assert section.history_view.table.is_empty()
+    assert section.service.active() is not None
+
+
+@pytest.mark.parametrize("seconds, reason", [(75, "Досрочно"), (300, "По времени")])
+def test_history_updates_after_end_and_shows_snapshot_actual_time(section, seconds, reason):
+    info = start(section)
+    section.profiles.update(section.profiles.list()[0].id, ProfileDraft("Другое имя", 25))
+    section.clock["now"] += timedelta(seconds=seconds)
+    if seconds == 300:
+        section.session_controller.refresh()
+    else:
+        section.stop_session(info.id)
+    rows = section.history_view.table.rows()
+    assert len(rows) == 1
+    assert rows[0].property("sessionId") == info.id
+    labels = row_texts(rows[0])
+    assert "Работа" in labels
+    assert "Другое имя" not in labels
+    assert any(label.startswith(reason) for label in labels)
+    assert duration_label(seconds) in labels
+    assert any("Проверка без ограничений" in label for label in labels)
+    assert info.started_at.astimezone().strftime("%d.%m.%Y\n%H:%M:%S") in labels
+
+
+def test_history_refreshes_recovered_session_on_tab_entry_and_section_reopen(
+    section, qtbot, session_factory
+):
+    info = start(section)
+    section.clock["now"] += timedelta(seconds=65)
+    other = SessionService(session_factory, section.blocker, section.service.now)
+    other.recover()
+    section.tabs.setCurrentIndex(2)
+    row = section.history_view.table.rows()[0]
+    assert row.property("sessionId") == info.id
+    assert any(label.startswith("После перезапуска") for label in row_texts(row))
+    assert "до снятия ограничений" in row.toolTip()
+    reopened = FocusSection(section.profiles, sessions=other)
+    qtbot.addWidget(reopened)
+    assert len(reopened.history_view.table.rows()) == 1
+    assert "1 мин 5 с" in row_texts(reopened.history_view.table.rows()[0])
+
+
+def test_history_load_error_is_visible_and_next_tab_entry_retries(section, monkeypatch):
+    start(section)
+    section.active_view.stop_button.click()
+    view = section.history_view
+    history = section.service.history
+
+    def fail():
+        raise SQLAlchemyError("database unavailable")
+
+    monkeypatch.setattr(section.service, "history", fail)
+    section.tabs.setCurrentIndex(2)
+    assert view.error.isVisible()
+    assert "Не удалось загрузить историю" in view.error.text()
+    assert len(view.table.rows()) == 1
+    monkeypatch.setattr(section.service, "history", history)
+    section.tabs.setCurrentIndex(0)
+    section.tabs.setCurrentIndex(2)
+    assert view.error.isHidden()
+    assert len(view.table.rows()) == 1
+
+
+@pytest.mark.parametrize(
+    "seconds, expected",
+    [(0, "0 с"), (59, "59 с"), (3600, "1 ч"), (3661, "1 ч 1 мин 1 с"), (90000, "25 ч")],
+)
+def test_history_duration_is_unambiguous_for_short_and_long_sessions(seconds, expected):
+    assert duration_label(seconds) == expected

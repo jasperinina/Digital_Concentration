@@ -239,3 +239,67 @@ def test_strict_session_is_never_cleared_by_soft_service(setup, session_factory)
         assert blocker.limits is not None
     with session_factory() as session:
         assert session.get(FocusSession, info.id).status is SessionStatus.ACTIVE
+
+
+def test_history_excludes_active_and_orders_by_start_then_id(setup):
+    service, _, profile, clock, _ = setup
+    assert service.history() == []
+    plan = service.preview(profile.id)
+    first = service.start(plan)
+    assert service.history() == []
+    service.stop(first.id)
+    # Одинаковое время начала: более новая запись идёт первой.
+    second = service.start(plan)
+    service.stop(second.id)
+    clock.advance(minutes=1)
+    third = service.start(plan)
+    service.stop(third.id)
+    active = service.start(plan)
+    assert [row.id for row in service.history()] == [third.id, second.id, first.id]
+    assert service.active().id == active.id
+
+
+def test_history_survives_profile_changes_deletion_and_database_reopen(
+    setup, session_factory, db_path
+):
+    service, profiles, profile, clock, _ = setup
+    info = service.start(service.preview(profile.id))
+    clock.advance(seconds=75)
+    service.stop(info.id)
+    profiles.update(profile.id, ProfileDraft("Новое имя", 25, sites=("other.example",)))
+    with session_factory.begin() as session:
+        session.delete(session.get(FocusProfile, profile.id))
+    factory = init_db(db_path)
+    try:
+        history = SessionService(factory, MemoryBlocker()).history()
+        assert len(history) == 1
+        assert history[0].profile_name == "Работа"
+        assert history[0].limits.sites == ("example.com",)
+        assert history[0].actual_seconds == 75
+        assert history[0].end_reason is EndReason.EARLY_SOFT
+        assert history[0].started_at == info.started_at
+        assert history[0].started_at.tzinfo is UTC
+        assert history[0].simulated is True
+    finally:
+        factory.kw["bind"].dispose()
+
+
+@pytest.mark.parametrize("flag", [True, False, None])
+def test_history_simulation_comes_from_snapshot_and_never_calls_blocker(
+    setup, session_factory, flag
+):
+    service, _, profile, _, _ = setup
+    info = service.start(service.preview(profile.id))
+    service.stop(info.id)
+    with session_factory.begin() as session:
+        row = session.get(FocusSession, info.id)
+        row.profile_snapshot = {} if flag is None else {"simulated": flag}
+
+    class NoBlocking:
+        def __getattr__(self, name):
+            raise AssertionError(f"Чтение истории обратилось к блокировщику: {name}")
+
+    history = SessionService(session_factory, NoBlocking()).history()
+    assert len(history) == 1
+    assert history[0].simulated is (flag is True)
+    assert history[0].limits.sites == ()
