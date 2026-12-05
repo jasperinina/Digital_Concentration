@@ -14,14 +14,11 @@ dist/
 *.sqlite3
 *.log
 
-# Локальные материалы; документы Word разрешены, в том числе внутри docs
-docs/**
-!docs/**/
+# Документы практики: docs/anna и docs/denis хранятся в Git целиком
 *.pdf
 *.drawio
-!*.doc
-!*.docx
-!*.docm
+!docs/**/*.pdf
+!docs/**/*.drawio
 
 # Временные файлы Word
 ~$*
